@@ -297,7 +297,8 @@ class SaidaAcessorio(db.Model):
     __tablename__ = 'saidas_acessorio'
 
     id = db.Column(db.Integer, primary_key=True)
-    acessorio_id = db.Column(db.Integer, db.ForeignKey('acessorios.id'), nullable=False)
+    tipo_item = db.Column(db.String(20), default='acessorio', nullable=False)  # 'acessorio' ou 'dispositivo'
+    acessorio_id = db.Column(db.Integer, db.ForeignKey('acessorios.id'), nullable=True)
     quantidade = db.Column(db.Integer, default=1, nullable=False)
     colaborador_id = db.Column(db.Integer, db.ForeignKey('colaboradores.id'), nullable=False)
     dispositivo_id = db.Column(db.Integer, db.ForeignKey('dispositivos.id'), nullable=True)
@@ -310,3 +311,14 @@ class SaidaAcessorio(db.Model):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+
+    @property
+    def nome_item(self):
+        """Retorna o nome do acessório ou a descrição do aparelho entregue."""
+        if self.tipo_item == 'dispositivo' or (self.acessorio_id is None and self.dispositivo):
+            if self.dispositivo:
+                return f"{self.dispositivo.marca} {self.dispositivo.modelo} ({self.dispositivo.identificador})"
+            return "Equipamento removido"
+        if self.acessorio:
+            return self.acessorio.nome
+        return "Item removido"

@@ -70,6 +70,17 @@
               <button class="btn btn-sm btn-outline-success btn-rapido-saida" data-id="{{ a.id }}" data-bs-toggle="modal" data-bs-target="#modalSaida" title="Entregar Acessório">
                 <i class="bi bi-arrow-right"></i>
               </button>
+              <button class="btn btn-sm btn-outline-secondary btn-editar-acess"
+                data-id="{{ a.id }}"
+                data-nome="{{ a.nome }}"
+                data-categoria="{{ a.categoria }}"
+                data-compatibilidade="{{ a.compatibilidade or '' }}"
+                data-estoque-atual="{{ a.estoque_atual }}"
+                data-estoque-minimo="{{ a.estoque_minimo }}"
+                data-custo-medio="{{ '%.2f'|format(a.custo_medio or 0) }}"
+                data-bs-toggle="modal" data-bs-target="#modalEditarAcessorio" title="Editar Item">
+                <i class="bi bi-pencil"></i>
+              </button>
               <button class="btn btn-sm btn-outline-danger btn-excluir-acess"
                 data-id="{{ a.id }}"
                 data-nome="{{ a.nome }}"
@@ -104,7 +115,7 @@
       <thead>
         <tr>
           <th>Data</th>
-          <th>Acessório</th>
+          <th>Item / Equipamento</th>
           <th>Quantidade</th>
           <th>Colaborador</th>
           <th>Motivo</th>
@@ -116,7 +127,14 @@
         {% for s in ultimas_saidas %}
         <tr>
           <td>{{ s.data|data_br }}</td>
-          <td><strong>{{ s.acessorio.nome }}</strong></td>
+          <td>
+            {% if s.tipo_item == 'dispositivo' or (s.acessorio_id is none and s.dispositivo) %}
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1"><i class="bi bi-phone"></i> Equipamento</span>
+            {% else %}
+              <span class="badge bg-light text-secondary border me-1"><i class="bi bi-box-seam"></i> Acessório</span>
+            {% endif %}
+            <strong>{{ s.nome_item }}</strong>
+          </td>
           <td>{{ s.quantidade }} un.</td>
           <td>{{ s.colaborador.nome }} ({{ s.colaborador.setor }})</td>
           <td><span class="badge bg-light text-secondary border">{{ s.motivo|capitalize }}</span></td>
@@ -131,7 +149,7 @@
         </tr>
         {% else %}
         <tr>
-          <td colspan="7" class="text-center py-4 text-muted">Nenhuma saída de acessório registrada ainda.</td>
+          <td colspan="7" class="text-center py-4 text-muted">Nenhuma saída registrada ainda.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -258,13 +276,63 @@
     <div class="modal-content">
       <form action="{{ url_for('saida_acessorio') }}" method="POST">
         <div class="modal-header">
-          <h5 class="modal-title fw-bold"><i class="bi bi-box-arrow-up-right text-success me-2"></i>Saída de Acessório (Entrega)</h5>
+          <h5 class="modal-title fw-bold"><i class="bi bi-box-arrow-up-right text-success me-2"></i>Registrar Saída / Entrega</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
+          <!-- Seletor de Tipo: Celular/Tablet vs Acessório -->
           <div class="mb-3">
-            <label class="form-label">Item a ser Entregue</label>
-            <select name="acessorio_id" id="saida_acessorio_id" class="form-select" required>
+            <label class="form-label fw-semibold">O que está saindo?</label>
+            <div class="btn-group w-100" role="group">
+              <input type="radio" class="btn-check" name="tipo_saida" id="tipoSaidaDispositivo" value="dispositivo" autocomplete="off" checked onchange="alternarTipoSaida('dispositivo')">
+              <label class="btn btn-outline-primary" for="tipoSaidaDispositivo">
+                <i class="bi bi-phone me-1"></i> Celular / Tablet
+              </label>
+
+              <input type="radio" class="btn-check" name="tipo_saida" id="tipoSaidaAcessorio" value="acessorio" autocomplete="off" onchange="alternarTipoSaida('acessorio')">
+              <label class="btn btn-outline-primary" for="tipoSaidaAcessorio">
+                <i class="bi bi-box-seam me-1"></i> Acessório / Estoque
+              </label>
+            </div>
+          </div>
+
+          <!-- Seleção de Celular / Tablet -->
+          <div class="mb-3" id="grupoSelectDispositivo">
+            <label class="form-label">Celular / Tablet a ser Entregue</label>
+            <div class="input-group input-group-sm mb-2">
+              <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+              <input type="text" id="filtroDispositivoSaida" class="form-control" placeholder="Filtrar por IMEI, modelo, marca ou status..." oninput="filtrarDispositivosSaida(this.value)">
+            </div>
+            <select name="dispositivo_saida_id" id="saida_dispositivo_id" class="form-select" required>
+              <option value="">Selecione o aparelho...</option>
+              {% set em_estoque = dispositivos | selectattr('status', 'equalto', 'em_estoque') | list %}
+              {% set outros_disp = dispositivos | rejectattr('status', 'equalto', 'em_estoque') | list %}
+              {% if em_estoque %}
+              <optgroup label="Disponíveis em Estoque ({{ em_estoque|length }})">
+                {% for d in em_estoque %}
+                  <option value="{{ d.id }}">
+                    {{ d.marca }} {{ d.modelo }} ({{ d.identificador }}) — Em Estoque
+                  </option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+              {% if outros_disp %}
+              <optgroup label="Em Uso / Outros ({{ outros_disp|length }})">
+                {% for d in outros_disp %}
+                  <option value="{{ d.id }}">
+                    {{ d.marca }} {{ d.modelo }} ({{ d.identificador }}) — {% if d.status == 'em_uso' %}Em Uso{% else %}{{ d.status|replace('_', ' ')|capitalize }}{% endif %}
+                  </option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+            </select>
+            <div class="form-text small">Ao registrar a saída, o aparelho será vinculado ao colaborador com status "Em Uso".</div>
+          </div>
+
+          <!-- Seleção de Acessório -->
+          <div class="mb-3 d-none" id="grupoSelectAcessorio">
+            <label class="form-label">Acessório a ser Entregue</label>
+            <select name="acessorio_id" id="saida_acessorio_id" class="form-select">
               <option value="">Selecione o acessório...</option>
               {% for a in acessorios %}
                 <option value="{{ a.id }}">{{ a.nome }} (Disponível: {{ a.estoque_atual }})</option>
@@ -273,11 +341,11 @@
           </div>
 
           <div class="row g-2 mb-3">
-            <div class="col-6">
+            <div class="col-6 d-none" id="grupoQuantidadeSaida">
               <label class="form-label">Quantidade</label>
-              <input type="number" name="quantidade" class="form-control" value="1" min="1" required>
+              <input type="number" name="quantidade" id="saida_quantidade" class="form-control" value="1" min="1" required>
             </div>
-            <div class="col-6">
+            <div class="col-12" id="grupoMotivoSaida">
               <label class="form-label">Motivo da Saída</label>
               <select name="motivo" id="saida_motivo" class="form-select" required onchange="checarMotivoVale()">
                 <option value="novo">Novo Aparelho (Entrega Inicial)</option>
@@ -298,9 +366,9 @@
             </select>
           </div>
 
-          <div class="mb-3">
+          <div class="mb-3 d-none" id="grupoDispositivoVinculado">
             <label class="form-label">Dispositivo Vinculado (Opcional)</label>
-            <select name="dispositivo_id" class="form-select">
+            <select name="dispositivo_id" id="saida_dispositivo_vinculado_id" class="form-select">
               <option value="">Nenhum específico</option>
               {% for d in dispositivos %}
                 <option value="{{ d.id }}">{{ d.marca }} {{ d.modelo }} ({{ d.identificador }})</option>
@@ -319,6 +387,61 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-custom" data-bs-dismiss="modal">Cancelar</button>
           <button type="submit" class="btn btn-success">Registrar Saída</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: EDITAR ITEM DE ESTOQUE -->
+<div class="modal fade" id="modalEditarAcessorio" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form id="formEditarAcessorio" method="POST">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square text-primary me-2"></i>Editar Item de Estoque</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">Nome / Descrição do Item</label>
+            <input type="text" name="nome" id="edit_acess_nome" class="form-control" required>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label">Categoria</label>
+              <select name="categoria" id="edit_acess_categoria" class="form-select">
+                <option value="Pelicula">Película</option>
+                <option value="Capa">Capa / Case</option>
+                <option value="Carregador">Carregador</option>
+                <option value="Cabo">Cabo USB</option>
+                <option value="Fone">Fone de Ouvido</option>
+                <option value="Outro">Outro</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label">Compatibilidade</label>
+              <input type="text" name="compatibilidade" id="edit_acess_compatibilidade" class="form-control" placeholder="Ex: Galaxy A15 / Universal">
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-4">
+              <label class="form-label">Estoque Atual</label>
+              <input type="number" name="estoque_atual" id="edit_acess_estoque_atual" class="form-control" min="0" required>
+            </div>
+            <div class="col-4">
+              <label class="form-label">Estoque Mínimo</label>
+              <input type="number" name="estoque_minimo" id="edit_acess_estoque_minimo" class="form-control" min="0" required>
+            </div>
+            <div class="col-4">
+              <label class="form-label">Custo Médio (R$)</label>
+              <input type="number" step="0.01" name="custo_medio" id="edit_acess_custo_medio" class="form-control" min="0" required>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-custom" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Alterações</button>
         </div>
       </form>
     </div>
@@ -359,6 +482,70 @@
 
 {% block scripts %}
 <script>
+  function alternarTipoSaida(tipo) {
+    const grupoDisp = document.getElementById('grupoSelectDispositivo');
+    const grupoAcess = document.getElementById('grupoSelectAcessorio');
+    const grupoVinc = document.getElementById('grupoDispositivoVinculado');
+    const grupoQtd = document.getElementById('grupoQuantidadeSaida');
+    const grupoMotivo = document.getElementById('grupoMotivoSaida');
+    const selectDisp = document.getElementById('saida_dispositivo_id');
+    const selectAcess = document.getElementById('saida_acessorio_id');
+    const inputQtd = document.getElementById('saida_quantidade');
+
+    if (tipo === 'dispositivo') {
+      grupoDisp.classList.remove('d-none');
+      grupoAcess.classList.add('d-none');
+      grupoVinc.classList.add('d-none');
+      grupoQtd.classList.add('d-none');
+      grupoMotivo.classList.remove('col-6');
+      grupoMotivo.classList.add('col-12');
+      selectDisp.required = true;
+      selectAcess.required = false;
+      selectAcess.value = '';
+      inputQtd.value = 1;
+    } else {
+      grupoDisp.classList.add('d-none');
+      grupoAcess.classList.remove('d-none');
+      grupoVinc.classList.remove('d-none');
+      grupoQtd.classList.remove('d-none');
+      grupoMotivo.classList.remove('col-12');
+      grupoMotivo.classList.add('col-6');
+      selectDisp.required = false;
+      selectDisp.value = '';
+      selectAcess.required = true;
+    }
+  }
+
+  function filtrarDispositivosSaida(termo) {
+    const select = document.getElementById('saida_dispositivo_id');
+    const busca = (termo || '').trim().toLowerCase();
+    let primeiroVisivel = null;
+    let totalVisiveis = 0;
+
+    select.querySelectorAll('option').forEach(opt => {
+      if (!opt.value) return;
+      const texto = opt.textContent.toLowerCase();
+      const corresponde = !busca || texto.includes(busca);
+      opt.hidden = !corresponde;
+      opt.disabled = !corresponde;
+      if (corresponde) {
+        totalVisiveis += 1;
+        if (!primeiroVisivel) primeiroVisivel = opt.value;
+      }
+    });
+
+    select.querySelectorAll('optgroup').forEach(group => {
+      const temVisivel = Array.from(group.querySelectorAll('option')).some(o => !o.hidden);
+      group.hidden = !temVisivel;
+    });
+
+    if (busca && totalVisiveis === 1 && primeiroVisivel) {
+      select.value = primeiroVisivel;
+    } else if (busca && select.selectedOptions[0] && select.selectedOptions[0].hidden) {
+      select.value = '';
+    }
+  }
+
   // Pré-seleciona item ao clicar no botão rápido
   document.querySelectorAll('.btn-rapido-entrada').forEach(btn => {
     btn.addEventListener('click', function() {
@@ -370,7 +557,23 @@
   document.querySelectorAll('.btn-rapido-saida').forEach(btn => {
     btn.addEventListener('click', function() {
       const id = this.getAttribute('data-id');
+      document.getElementById('tipoSaidaAcessorio').checked = true;
+      alternarTipoSaida('acessorio');
       document.getElementById('saida_acessorio_id').value = id;
+    });
+  });
+
+  // Editar Acessório
+  document.querySelectorAll('.btn-editar-acess').forEach(btn => {
+    btn.addEventListener('click', function() {
+      const id = this.getAttribute('data-id');
+      document.getElementById('formEditarAcessorio').action = `/acessorios/${id}/editar`;
+      document.getElementById('edit_acess_nome').value = this.getAttribute('data-nome') || '';
+      document.getElementById('edit_acess_categoria').value = this.getAttribute('data-categoria') || 'Outro';
+      document.getElementById('edit_acess_compatibilidade').value = this.getAttribute('data-compatibilidade') || '';
+      document.getElementById('edit_acess_estoque_atual').value = this.getAttribute('data-estoque-atual') || '0';
+      document.getElementById('edit_acess_estoque_minimo').value = this.getAttribute('data-estoque-minimo') || '0';
+      document.getElementById('edit_acess_custo_medio').value = this.getAttribute('data-custo-medio') || '0.00';
     });
   });
 

@@ -307,7 +307,7 @@
 
             <div class="col-md-6">
               <label class="form-label">Data de Envio</label>
-              <input type="date" name="data_envio" class="form-control" value="{{ hoje }}">
+              <input type="date" name="data_envio" class="form-control" value="{{ hoje }}" max="{{ hoje }}" required>
             </div>
             <div class="col-md-6">
               <label class="form-label">Valor Pré-Orçado (R$) - Opcional</label>
@@ -495,7 +495,7 @@
 
             <div class="col-md-4">
               <label class="form-label fw-semibold small text-secondary">Data de Envio</label>
-              <input type="date" name="data_envio" id="edit_data_envio" class="form-control" required>
+              <input type="date" name="data_envio" id="edit_data_envio" class="form-control" max="{{ hoje }}" required>
             </div>
 
             <div class="col-md-4">

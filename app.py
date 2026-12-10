@@ -454,10 +454,11 @@ def index():
     itens_baixo_estoque = [a for a in acessorios if a.is_estoque_baixo]
     valor_total_estoque = sum(a.valor_total_estoque for a in acessorios)
 
-    # Gastos do Mês Atual (Empresa)
+    # Gastos do Mês Atual (Empresa) - considera data de retorno (conclusão) ou data de envio se ainda aberta
+    data_ref_os = db.func.coalesce(OrdemAssistencia.data_retorno, OrdemAssistencia.data_envio)
     primeiro_dia_mes = date.today().replace(day=1)
     ordens_mes = OrdemAssistencia.query.filter(
-        OrdemAssistencia.data_envio >= primeiro_dia_mes
+        data_ref_os >= primeiro_dia_mes
     ).all()
     
     gasto_mes_empresa = sum(o.valor_empresa for o in ordens_mes if o.valor_empresa)
@@ -483,8 +484,8 @@ def index():
         # Gastos desse mês
         fim_mes = (mes_ref + timedelta(days=32)).replace(day=1)
         os_do_mes = OrdemAssistencia.query.filter(
-            OrdemAssistencia.data_envio >= mes_ref,
-            OrdemAssistencia.data_envio < fim_mes
+            data_ref_os >= mes_ref,
+            data_ref_os < fim_mes
         ).all()
         gasto = sum(o.valor_empresa for o in os_do_mes if o.valor_empresa)
         dados_meses.append(round(gasto, 2))
@@ -663,6 +664,9 @@ def ordens():
         fornecedor_id = request.form.get('fornecedor_id')
         data_envio_str = request.form.get('data_envio')
         data_envio = datetime.strptime(data_envio_str, '%Y-%m-%d').date() if data_envio_str else date.today()
+        if data_envio > date.today():
+            flash("A data de envio não pode ser superior à data atual!", "danger")
+            return redirect(url_for('ordens'))
         defeito = request.form.get('defeito', '').strip()
         valor_orcado = parse_float_br(request.form.get('valor_orcado'))
         observacoes = request.form.get('observacoes', '').strip()
@@ -870,7 +874,11 @@ def editar_ordem(id):
 
     data_envio_str = request.form.get('data_envio')
     if data_envio_str:
-        os_obj.data_envio = datetime.strptime(data_envio_str, '%Y-%m-%d').date()
+        nova_data_envio = datetime.strptime(data_envio_str, '%Y-%m-%d').date()
+        if nova_data_envio > date.today():
+            flash("A data de envio não pode ser superior à data atual!", "danger")
+            return redirect(url_for('ordens'))
+        os_obj.data_envio = nova_data_envio
 
     defeito = request.form.get('defeito')
     if defeito:
@@ -1152,7 +1160,11 @@ def acessorios():
     itens = Acessorio.query.order_by(Acessorio.nome).all()
     fornecedores = Fornecedor.query.all()
     colaboradores = Colaborador.query.filter_by(ativo=True).order_by(Colaborador.nome).all()
-    dispositivos = Dispositivo.query.filter(Dispositivo.status != 'baixado').all()
+    dispositivos = Dispositivo.query.filter(Dispositivo.status != 'baixado').order_by(
+        db.case((Dispositivo.status == 'em_estoque', 0), else_=1),
+        Dispositivo.marca,
+        Dispositivo.modelo
+    ).all()
     ultimas_saidas = SaidaAcessorio.query.order_by(SaidaAcessorio.id.desc()).limit(10).all()
 
     return render_template(
@@ -1204,12 +1216,77 @@ def entrada_acessorio():
 @app.route('/acessorios/saida', methods=['POST'])
 @login_required
 def saida_acessorio():
-    acessorio_id = request.form.get('acessorio_id')
-    quantidade = int(request.form.get('quantidade') or 1)
+    tipo_saida = request.form.get('tipo_saida', 'acessorio').strip()
     colaborador_id = request.form.get('colaborador_id')
-    dispositivo_id = request.form.get('dispositivo_id') or None
-    motivo = request.form.get('motivo', 'novo') # 'novo', 'reposicao', 'quebra', 'perda'
+    motivo = request.form.get('motivo', 'novo')  # 'novo', 'reposicao', 'quebra', 'perda'
     gerar_vale = request.form.get('gerar_vale') == 'sim'
+
+    if not colaborador_id:
+        flash("Selecione o colaborador que recebeu o item.", "danger")
+        return redirect(url_for('acessorios'))
+
+    # Fluxo 1: Saída / Entrega de Celular ou Tablet (Dispositivo)
+    if tipo_saida == 'dispositivo':
+        dispositivo_saida_id = request.form.get('dispositivo_saida_id') or request.form.get('dispositivo_id')
+        if not dispositivo_saida_id:
+            flash("Selecione o celular/tablet a ser entregue.", "danger")
+            return redirect(url_for('acessorios'))
+
+        disp = Dispositivo.query.get_or_404(dispositivo_saida_id)
+        if disp.status == 'baixado':
+            flash("Não é possível registrar saída de um aparelho com status 'Baixado'.", "danger")
+            return redirect(url_for('acessorios'))
+
+        disp.colaborador_id = int(colaborador_id)
+        disp.status = 'em_uso'
+        custo_momento = float(disp.valor_aquisicao or 0.0)
+
+        saida = SaidaAcessorio(
+            tipo_item='dispositivo',
+            acessorio_id=None,
+            quantidade=1,
+            colaborador_id=int(colaborador_id),
+            dispositivo_id=disp.id,
+            motivo=motivo,
+            custo_no_momento=custo_momento,
+            gerou_vale=gerar_vale
+        )
+        db.session.add(saida)
+        db.session.flush()
+
+        if gerar_vale:
+            novo_vale = Vale(
+                saida_acessorio_id=saida.id,
+                dispositivo_id=disp.id,
+                colaborador_id=int(colaborador_id),
+                valor=custo_momento,
+                data_emissao=date.today(),
+                status='pendente',
+                motivo=f"Equipamento ({motivo.upper()}): {disp.marca} {disp.modelo}",
+                observacoes=f"Entrega de equipamento ({disp.identificador}) por {motivo} com geração de vale."
+            )
+            db.session.add(novo_vale)
+            flash(
+                f"Saída do aparelho {disp.marca} {disp.modelo} ({disp.identificador}) registrada e Vale de R$ {custo_momento:,.2f} criado!",
+                "warning"
+            )
+        else:
+            flash(
+                f"Saída do aparelho {disp.marca} {disp.modelo} ({disp.identificador}) registrada e vinculado ao colaborador!",
+                "success"
+            )
+
+        db.session.commit()
+        return redirect(url_for('acessorios'))
+
+    # Fluxo 2: Saída de Acessório de Estoque
+    acessorio_id = request.form.get('acessorio_id')
+    if not acessorio_id:
+        flash("Selecione o acessório a ser entregue.", "danger")
+        return redirect(url_for('acessorios'))
+
+    quantidade = int(request.form.get('quantidade') or 1)
+    dispositivo_id = request.form.get('dispositivo_id') or None
 
     acess = Acessorio.query.get_or_404(acessorio_id)
     if acess.estoque_atual < quantidade:
@@ -1220,6 +1297,7 @@ def saida_acessorio():
     custo_momento = acess.custo_medio * quantidade
 
     saida = SaidaAcessorio(
+        tipo_item='acessorio',
         acessorio_id=acess.id,
         quantidade=quantidade,
         colaborador_id=colaborador_id,
@@ -1369,6 +1447,28 @@ def excluir_fornecedor(id):
         db.session.rollback()
         flash(f"Erro ao remover fornecedor: {str(e)}", "danger")
     return redirect(url_for('cadastros'))
+
+
+@app.route('/acessorios/<int:id>/editar', methods=['POST'])
+@login_required
+def editar_acessorio(id):
+    """Edita dados cadastrais, saldo e custo médio de um item de estoque."""
+    acess = Acessorio.query.get_or_404(id)
+    nome = request.form.get('nome', '').strip()
+    if not nome:
+        flash("O nome do item é obrigatório!", "danger")
+        return redirect(url_for('acessorios'))
+
+    acess.nome = nome
+    acess.categoria = request.form.get('categoria', acess.categoria)
+    acess.compatibilidade = request.form.get('compatibilidade', '').strip()
+    acess.estoque_minimo = max(0, int(request.form.get('estoque_minimo') or 0))
+    acess.estoque_atual = max(0, int(request.form.get('estoque_atual') or 0))
+    acess.custo_medio = max(0.0, parse_float_br(request.form.get('custo_medio')))
+
+    db.session.commit()
+    flash(f"Item '{acess.nome}' atualizado com sucesso!", "success")
+    return redirect(url_for('acessorios'))
 
 
 @app.route('/acessorios/<int:id>/excluir', methods=['POST'])
@@ -1532,78 +1632,6 @@ def exportar_excel():
     )
 
 
-# ==========================================
-# SEEDER INICIAL (DADOS DE EXEMPLO)
-# ==========================================
-@app.route('/carregar-dados-exemplo')
-def carregar_dados_exemplo():
-    if Colaborador.query.first():
-        flash("O banco de dados já possui registros cadastrados!", "info")
-        return redirect(url_for('index'))
-
-    # Colaboradores
-    c1 = Colaborador(nome="Gabriel Nunes", setor="TI", matricula="TI01")
-    c2 = Colaborador(nome="Carlos Silva", setor="Logística", matricula="LOG04")
-    c3 = Colaborador(nome="Mariana Costa", setor="Vendas Externas", matricula="VND12")
-    c4 = Colaborador(nome="Lucas Oliveira", setor="Operações", matricula="OP09")
-    db.session.add_all([c1, c2, c3, c4])
-    db.session.flush()
-
-    # Fornecedores
-    f1 = Fornecedor(nome="MegaCell Assistência Técnica", tipo="assistencia", contato="(11) 98765-4321", cnpj="12.345.678/0001-90")
-    f2 = Fornecedor(nome="TechFix Reparos Rápidos", tipo="assistencia", contato="(11) 91234-5678", cnpj="98.765.432/0001-10")
-    f3 = Fornecedor(nome="Distribuidora Alfa Acessórios", tipo="loja", contato="(11) 3322-1100", cnpj="45.678.910/0001-22")
-    db.session.add_all([f1, f2, f3])
-    db.session.flush()
-
-    # Dispositivos
-    d1 = Dispositivo(
-        tipo="celular", marca="Samsung", modelo="Galaxy A15", imei="354892019283741",
-        patrimonio="PAT-0101", data_aquisicao=date(2025, 3, 10), valor_aquisicao=950.0,
-        colaborador_id=c2.id, status="na_assistencia"
-    )
-    d2 = Dispositivo(
-        tipo="celular", marca="Motorola", modelo="Moto G34", imei="867512049182375",
-        patrimonio="PAT-0102", data_aquisicao=date(2025, 1, 15), valor_aquisicao=850.0,
-        colaborador_id=c3.id, status="em_uso"
-    )
-    d3 = Dispositivo(
-        tipo="tablet", marca="Samsung", modelo="Galaxy Tab A9", serial="R52N80ABCDE",
-        patrimonio="PAT-TAB-01", data_aquisicao=date(2024, 11, 20), valor_aquisicao=1200.0,
-        colaborador_id=c4.id, status="em_uso"
-    )
-    db.session.add_all([d1, d2, d3])
-    db.session.flush()
-
-    # Ordens de Assistência
-    os1 = OrdemAssistencia(
-        dispositivo_id=d1.id, fornecedor_id=f1.id, colaborador_id=c2.id,
-        data_envio=date.today() - timedelta(days=16), defeito="Tela trincada após queda",
-        status="em_reparo", valor_orcado=380.0
-    )
-    os2 = OrdemAssistencia(
-        dispositivo_id=d2.id, fornecedor_id=f2.id, colaborador_id=c3.id,
-        data_envio=date.today() - timedelta(days=40), defeito="Não carrega / conector oxidado",
-        status="devolvido", valor_orcado=160.0, valor_final=160.0,
-        causa="desgaste_natural", responsavel_custo="empresa", valor_empresa=160.0,
-        valor_colaborador=0.0, data_retorno=date.today() - timedelta(days=32),
-        garantia_ate=date.today() + timedelta(days=58)
-    )
-    db.session.add_all([os1, os2])
-    db.session.flush()
-
-    # Acessórios
-    a1 = Acessorio(nome="Película Vidro Galaxy A15", categoria="Pelicula", compatibilidade="Samsung A15", estoque_atual=2, estoque_minimo=5, custo_medio=8.50)
-    a2 = Acessorio(nome="Capa Anti-Impacto Moto G34", categoria="Capa", compatibilidade="Moto G34", estoque_atual=8, estoque_minimo=4, custo_medio=12.00)
-    a3 = Acessorio(nome="Carregador Rápido Tipo-C 20W", categoria="Carregador", compatibilidade="Universal Tipo-C", estoque_atual=1, estoque_minimo=3, custo_medio=35.00)
-    a4 = Acessorio(nome="Cabo USB-C Reforçado 1.5m", categoria="Cabo", compatibilidade="Universal Tipo-C", estoque_atual=12, estoque_minimo=6, custo_medio=15.00)
-    db.session.add_all([a1, a2, a3, a4])
-
-    db.session.commit()
-    flash("Dados de exemplo carregados com sucesso! Você já pode navegar e testar todas as funções.", "success")
-    return redirect(url_for('index'))
-
-
 def verificar_migracoes():
     """Garante que as colunas e restrições para suporte a Aparelho Particular existam no banco de dados SQLite."""
     try:
@@ -1674,6 +1702,58 @@ def verificar_migracoes():
                 if 'dispositivo_id' not in col_names_vales:
                     conn.execute(db.text("ALTER TABLE vales ADD COLUMN dispositivo_id INTEGER REFERENCES dispositivos(id);"))
                     conn.commit()
+
+            # 3. Verifica se saidas_acessorio permite acessorio_id NULL e possui tipo_item (para saída de dispositivos/celulares)
+            res_saidas = conn.execute(db.text("SELECT name FROM sqlite_master WHERE type='table' AND name='saidas_acessorio'")).fetchone()
+            if res_saidas:
+                cols_saidas = conn.execute(db.text("PRAGMA table_info(saidas_acessorio)")).fetchall()
+                col_names_saidas = [c[1] for c in cols_saidas]
+                acess_col = next((c for c in cols_saidas if c[1] == 'acessorio_id'), None)
+
+                if (acess_col and acess_col[3] == 1) or ('tipo_item' not in col_names_saidas):
+                    conn.execute(db.text("PRAGMA foreign_keys=OFF;"))
+                    conn.execute(db.text("""
+                        CREATE TABLE IF NOT EXISTS saidas_acessorio_migration (
+                            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                            tipo_item VARCHAR(20) NOT NULL DEFAULT 'acessorio',
+                            acessorio_id INTEGER,
+                            quantidade INTEGER NOT NULL DEFAULT 1,
+                            colaborador_id INTEGER NOT NULL,
+                            dispositivo_id INTEGER,
+                            motivo VARCHAR(30) DEFAULT 'novo',
+                            data DATE NOT NULL,
+                            custo_no_momento FLOAT DEFAULT 0.0,
+                            gerou_vale BOOLEAN DEFAULT 0,
+                            FOREIGN KEY(acessorio_id) REFERENCES acessorios(id),
+                            FOREIGN KEY(colaborador_id) REFERENCES colaboradores(id),
+                            FOREIGN KEY(dispositivo_id) REFERENCES dispositivos(id)
+                        );
+                    """))
+                    tem_tipo = 'tipo_item' in col_names_saidas
+                    if tem_tipo:
+                        conn.execute(db.text("""
+                            INSERT INTO saidas_acessorio_migration (
+                                id, tipo_item, acessorio_id, quantidade, colaborador_id,
+                                dispositivo_id, motivo, data, custo_no_momento, gerou_vale
+                            )
+                            SELECT id, COALESCE(tipo_item, 'acessorio'), acessorio_id, quantidade, colaborador_id,
+                                   dispositivo_id, motivo, data, custo_no_momento, gerou_vale
+                            FROM saidas_acessorio;
+                        """))
+                    else:
+                        conn.execute(db.text("""
+                            INSERT INTO saidas_acessorio_migration (
+                                id, tipo_item, acessorio_id, quantidade, colaborador_id,
+                                dispositivo_id, motivo, data, custo_no_momento, gerou_vale
+                            )
+                            SELECT id, 'acessorio', acessorio_id, quantidade, colaborador_id,
+                                   dispositivo_id, motivo, data, custo_no_momento, gerou_vale
+                            FROM saidas_acessorio;
+                        """))
+                    conn.execute(db.text("DROP TABLE saidas_acessorio;"))
+                    conn.execute(db.text("ALTER TABLE saidas_acessorio_migration RENAME TO saidas_acessorio;"))
+                    conn.execute(db.text("PRAGMA foreign_keys=ON;"))
+                    conn.commit()
     except Exception as e:
         print(f"[MIGRACAO] Aviso: {e}")
 
@@ -1705,13 +1785,7 @@ with app.app_context():
     db.create_all()
     verificar_migracoes()
     garantir_usuario_admin()
-    if not Colaborador.query.first():
-        try:
-            from popular_dados_genericos import gerar_base_generica
-            gerar_base_generica()
-        except Exception as e:
-            print(f"[AUTO-SEED] Aviso ao popular dados genéricos: {e}")
-
+    
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     host = os.environ.get('HOST', '0.0.0.0')

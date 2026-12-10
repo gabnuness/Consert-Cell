@@ -154,7 +154,7 @@
         {% for s in saidas %}
         <tr>
           <td>{{ s.data|data_br }}</td>
-          <td><strong>{{ s.acessorio.nome }}</strong></td>
+          <td><strong>{{ s.nome_item }}</strong></td>
           <td>{{ s.quantidade }}x</td>
           <td>{{ s.colaborador.nome }}</td>
           <td><span class="badge bg-light text-secondary border">{{ s.motivo|capitalize }}</span></td>

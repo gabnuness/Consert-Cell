@@ -97,7 +97,11 @@
               {% if v.ordem_id %}
                 <span class="badge bg-light text-primary border"><i class="bi bi-clipboard-pulse"></i> OS #{{ v.ordem_id }}</span>
               {% elif v.saida_acessorio_id %}
-                <span class="badge bg-light text-secondary border"><i class="bi bi-box-seam"></i> Acessório</span>
+                {% if v.saida_acessorio and v.saida_acessorio.tipo_item == 'dispositivo' %}
+                  <span class="badge bg-light text-primary border"><i class="bi bi-phone"></i> Equipamento</span>
+                {% else %}
+                  <span class="badge bg-light text-secondary border"><i class="bi bi-box-seam"></i> Acessório</span>
+                {% endif %}
               {% elif v.dispositivo %}
                 <span class="badge bg-light text-danger border"><i class="bi bi-phone"></i> {{ v.dispositivo.marca }} {{ v.dispositivo.modelo }}</span>
               {% else %}
