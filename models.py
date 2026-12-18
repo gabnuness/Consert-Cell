@@ -50,6 +50,7 @@ class Colaborador(db.Model):
     ordens = db.relationship('OrdemAssistencia', backref='colaborador', lazy=True)
     vales = db.relationship('Vale', backref='colaborador', lazy=True)
     saidas_acessorios = db.relationship('SaidaAcessorio', backref='colaborador', lazy=True)
+    devolucoes = db.relationship('DevolucaoEquipamento', backref='colaborador', lazy=True)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -97,6 +98,7 @@ class Dispositivo(db.Model):
 
     ordens = db.relationship('OrdemAssistencia', backref='dispositivo', lazy=True)
     saidas_acessorios = db.relationship('SaidaAcessorio', backref='dispositivo', lazy=True)
+    devolucoes = db.relationship('DevolucaoEquipamento', backref='dispositivo', lazy=True)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -324,3 +326,31 @@ class SaidaAcessorio(db.Model):
         if self.acessorio:
             return self.acessorio.nome
         return "Item removido"
+
+
+class DevolucaoEquipamento(db.Model):
+    __tablename__ = 'devolucoes_equipamento'
+
+    id = db.Column(db.Integer, primary_key=True)
+    dispositivo_id = db.Column(db.Integer, db.ForeignKey('dispositivos.id'), nullable=False)
+    colaborador_id = db.Column(db.Integer, db.ForeignKey('colaboradores.id'), nullable=True)
+    condicao = db.Column(db.String(30), nullable=False, default='ok')  # 'ok', 'sem_carregador', 'quebrado'
+    data = db.Column(db.Date, default=date.today, nullable=False)
+    gerou_vale = db.Column(db.Boolean, default=False)
+    valor_vale = db.Column(db.Float, default=0.0)
+    vale_id = db.Column(db.Integer, db.ForeignKey('vales.id'), nullable=True)
+    observacoes = db.Column(db.Text, nullable=True)
+
+    vale = db.relationship('Vale', lazy=True)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    @property
+    def condicao_formatada(self):
+        mapa = {
+            'ok': 'Inteiro com carregador',
+            'sem_carregador': 'Sem carregador',
+            'quebrado': 'Aparelho quebrado',
+        }
+        return mapa.get(self.condicao, self.condicao)

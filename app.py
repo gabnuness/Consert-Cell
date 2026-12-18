@@ -10,7 +10,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 from models import (
     db, AdminUser, Colaborador, Fornecedor, Dispositivo, OrdemAssistencia,
-    Vale, Acessorio, EntradaAcessorio, SaidaAcessorio
+    Vale, Acessorio, EntradaAcessorio, SaidaAcessorio, DevolucaoEquipamento
 )
 from security import login_limiter, DUMMY_BCRYPT_HASH
 
@@ -614,7 +614,8 @@ def historico_dispositivo(id):
     disp = Dispositivo.query.get_or_404(id)
     ordens = OrdemAssistencia.query.filter_by(dispositivo_id=disp.id).order_by(OrdemAssistencia.data_envio.desc()).all()
     saidas = SaidaAcessorio.query.filter_by(dispositivo_id=disp.id).order_by(SaidaAcessorio.data.desc()).all()
-    return render_template('historico_dispositivo.html', disp=disp, ordens=ordens, saidas=saidas)
+    devolucoes = DevolucaoEquipamento.query.filter_by(dispositivo_id=disp.id).order_by(DevolucaoEquipamento.data.desc(), DevolucaoEquipamento.id.desc()).all()
+    return render_template('historico_dispositivo.html', disp=disp, ordens=ordens, saidas=saidas, devolucoes=devolucoes)
 
 
 @app.route('/dispositivos/<int:id>/excluir', methods=['POST'])
@@ -626,9 +627,10 @@ def excluir_dispositivo(id):
 
     total_ordens = len(disp.ordens)
     total_saidas = len(disp.saidas_acessorios)
+    total_devolucoes = len(disp.devolucoes)
 
-    if (total_ordens > 0 or total_saidas > 0) and not forcar:
-        flash(f"'{disp.marca} {disp.modelo}' possui {total_ordens} OS(s) e {total_saidas} movimentações vinculadas. Marque a confirmação para excluir com todo o histórico.", "warning")
+    if (total_ordens > 0 or total_saidas > 0 or total_devolucoes > 0) and not forcar:
+        flash(f"'{disp.marca} {disp.modelo}' possui {total_ordens} OS(s), {total_saidas} saída(s) e {total_devolucoes} devolução(ões) vinculadas. Marque a confirmação para excluir com todo o histórico.", "warning")
         return redirect(url_for('dispositivos'))
 
     nome = f"{disp.marca} {disp.modelo} ({disp.identificador})"
@@ -642,6 +644,11 @@ def excluir_dispositivo(id):
                 if s.vale:
                     db.session.delete(s.vale)
                 db.session.delete(s)
+            for dev in disp.devolucoes:
+                vale_dev = dev.vale
+                db.session.delete(dev)
+                if vale_dev:
+                    db.session.delete(vale_dev)
             db.session.flush()
 
         db.session.delete(disp)
@@ -1377,6 +1384,21 @@ def devolucao_equipamento():
             observacoes=observacoes or obs_padrao
         )
         db.session.add(novo_vale)
+        db.session.flush()
+    else:
+        novo_vale = None
+
+    devolucao = DevolucaoEquipamento(
+        dispositivo_id=disp.id,
+        colaborador_id=colab_id_final,
+        condicao=condicao,
+        data=date.today(),
+        gerou_vale=gera_vale,
+        valor_vale=valor_vale,
+        vale_id=novo_vale.id if novo_vale else None,
+        observacoes=observacoes or None
+    )
+    db.session.add(devolucao)
 
     disp.colaborador_id = None
     disp.status = 'em_estoque'

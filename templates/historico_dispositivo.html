@@ -133,7 +133,7 @@
 </div>
 
 <!-- Histórico de Acessórios Entregues para este Aparelho -->
-<div class="card-table">
+<div class="card-table mb-4">
   <div class="card-header">
     <h6 class="fw-bold mb-0"><i class="bi bi-box-seam text-primary me-2"></i>Acessórios Entregues para este Dispositivo ({{ saidas|length }})</h6>
   </div>
@@ -170,6 +170,55 @@
         {% else %}
         <tr>
           <td colspan="7" class="text-center py-4 text-muted">Nenhum acessório registrado diretamente para este aparelho.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Histórico de Devoluções deste Aparelho -->
+<div class="card-table">
+  <div class="card-header">
+    <h6 class="fw-bold mb-0"><i class="bi bi-arrow-return-left text-warning me-2"></i>Devoluções Registradas ({{ devolucoes|length }})</h6>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Colaborador</th>
+          <th>Condição</th>
+          <th>Vale Gerado?</th>
+          <th>Observações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for dev in devolucoes %}
+        <tr>
+          <td>{{ dev.data|data_br }}</td>
+          <td>{{ dev.colaborador.nome if dev.colaborador else 'Não informado' }}</td>
+          <td>
+            {% if dev.condicao == 'ok' %}
+              <span class="badge bg-success-subtle text-success border border-success">{{ dev.condicao_formatada }}</span>
+            {% elif dev.condicao == 'sem_carregador' %}
+              <span class="badge bg-warning-subtle text-dark border border-warning">{{ dev.condicao_formatada }}</span>
+            {% else %}
+              <span class="badge bg-danger-subtle text-danger border border-danger">{{ dev.condicao_formatada }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if dev.gerou_vale %}
+              <span class="badge bg-danger-subtle text-danger border border-danger">Sim — {{ dev.valor_vale|moeda }}</span>
+            {% else %}
+              <span class="badge bg-light text-muted">Não</span>
+            {% endif %}
+          </td>
+          <td class="text-muted small">{{ dev.observacoes or '-' }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="text-center py-4 text-muted">Nenhuma devolução registrada para este aparelho.</td>
         </tr>
         {% endfor %}
       </tbody>
