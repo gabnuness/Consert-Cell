@@ -240,6 +240,8 @@ class Vale(db.Model):
         elif self.saida_acessorio_id:
             return f"Acessório #{self.saida_acessorio_id}"
         elif self.dispositivo_id and self.dispositivo:
+            if (self.motivo or '').startswith('Devolução'):
+                return f"Devolução: {self.dispositivo.marca} {self.dispositivo.modelo}"
             return f"Perda/Extravio: {self.dispositivo.marca} {self.dispositivo.modelo}"
         else:
             return "Vale Manual / Avulso"

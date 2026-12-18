@@ -18,6 +18,9 @@
     <button type="button" class="btn btn-primary d-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#modalSaida">
       <i class="bi bi-box-arrow-up-right"></i> Saída (Entrega)
     </button>
+    <button type="button" class="btn btn-outline-warning text-dark d-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#modalDevolucao">
+      <i class="bi bi-arrow-return-left"></i> Devolução
+    </button>
   </div>
 </div>
 
@@ -393,6 +396,88 @@
   </div>
 </div>
 
+<!-- Modal: Devolução de Equipamento -->
+<div class="modal fade" id="modalDevolucao" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form action="{{ url_for('devolucao_equipamento') }}" method="POST">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="bi bi-arrow-return-left text-warning me-2"></i>Devolução de Equipamento</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">Equipamento Devolvido</label>
+            <div class="input-group input-group-sm mb-2">
+              <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+              <input type="text" id="filtroDispositivoDevolucao" class="form-control" placeholder="Filtrar por IMEI, modelo, marca ou colaborador..." oninput="filtrarDispositivosDevolucao(this.value)">
+            </div>
+            <select name="dispositivo_id" id="devolucao_dispositivo_id" class="form-select" required onchange="atualizarColaboradorDevolucao()">
+              <option value="">Selecione o aparelho...</option>
+              {% set em_uso_list = dispositivos | selectattr('status', 'equalto', 'em_uso') | list %}
+              {% set outros_dev = dispositivos | rejectattr('status', 'equalto', 'em_uso') | list %}
+              {% if em_uso_list %}
+              <optgroup label="Em Uso ({{ em_uso_list|length }})">
+                {% for d in em_uso_list %}
+                  <option value="{{ d.id }}" data-colaborador-id="{{ d.colaborador_id or '' }}">
+                    {{ d.marca }} {{ d.modelo }} ({{ d.identificador }}){% if d.colaborador %} — {{ d.colaborador.nome }}{% endif %}
+                  </option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+              {% if outros_dev %}
+              <optgroup label="Outros Status ({{ outros_dev|length }})">
+                {% for d in outros_dev %}
+                  <option value="{{ d.id }}" data-colaborador-id="{{ d.colaborador_id or '' }}">
+                    {{ d.marca }} {{ d.modelo }} ({{ d.identificador }}) — {{ d.status|replace('_', ' ')|capitalize }}{% if d.colaborador %} ({{ d.colaborador.nome }}){% endif %}
+                  </option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+            </select>
+            <div class="form-text small">Ao confirmar, o aparelho será desvinculado do colaborador e retornará para "Em Estoque".</div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Colaborador que Devolveu</label>
+            <select name="colaborador_id" id="devolucao_colaborador_id" class="form-select">
+              <option value="">Selecione o colaborador...</option>
+              {% for c in colaboradores %}
+                <option value="{{ c.id }}">{{ c.nome }} ({{ c.setor }})</option>
+              {% endfor %}
+            </select>
+            <div class="form-text small">Preenchido automaticamente se o aparelho já estiver vinculado a um colaborador.</div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Condição na Devolução</label>
+            <select name="condicao" id="devolucao_condicao" class="form-select" required onchange="alternarCondicaoDevolucao()">
+              <option value="ok">Inteiro com carregador (OK — sem vale)</option>
+              <option value="sem_carregador">Só o aparelho, sem carregador (Gera vale)</option>
+              <option value="quebrado">Aparelho quebrado / danificado (Gera vale)</option>
+            </select>
+          </div>
+
+          <div class="mb-3 p-3 bg-warning-subtle border border-warning rounded-3 d-none" id="grupoValorValeDevolucao">
+            <label class="form-label fw-bold text-dark">Valor do Vale a Gerar (R$)</label>
+            <input type="text" name="valor_vale" id="devolucao_valor_vale" class="form-control" placeholder="Ex: 150,00">
+            <div class="form-text small text-dark">Será criado um vale pendente para desconto do colaborador informado acima.</div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label">Observações (Opcional)</label>
+            <textarea name="observacoes" class="form-control" rows="2" placeholder="Ex: Desligamento do colaborador, devolvido sem cabo/fonte..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-custom" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-warning fw-semibold">Registrar Devolução</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: EDITAR ITEM DE ESTOQUE -->
 <div class="modal fade" id="modalEditarAcessorio" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
@@ -610,6 +695,64 @@
       checkVale.checked = true;
     } else {
       checkVale.checked = false;
+    }
+  }
+
+  function atualizarColaboradorDevolucao() {
+    const selectDisp = document.getElementById('devolucao_dispositivo_id');
+    const selectColab = document.getElementById('devolucao_colaborador_id');
+    const opt = selectDisp.selectedOptions[0];
+    if (opt && opt.getAttribute('data-colaborador-id')) {
+      selectColab.value = opt.getAttribute('data-colaborador-id');
+    }
+  }
+
+  function alternarCondicaoDevolucao() {
+    const condicao = document.getElementById('devolucao_condicao').value;
+    const grupoValor = document.getElementById('grupoValorValeDevolucao');
+    const inputValor = document.getElementById('devolucao_valor_vale');
+    const selectColab = document.getElementById('devolucao_colaborador_id');
+
+    if (condicao === 'sem_carregador' || condicao === 'quebrado') {
+      grupoValor.classList.remove('d-none');
+      inputValor.required = true;
+      selectColab.required = true;
+    } else {
+      grupoValor.classList.add('d-none');
+      inputValor.required = false;
+      inputValor.value = '';
+      selectColab.required = false;
+    }
+  }
+
+  function filtrarDispositivosDevolucao(termo) {
+    const select = document.getElementById('devolucao_dispositivo_id');
+    const busca = (termo || '').trim().toLowerCase();
+    let primeiroVisivel = null;
+    let totalVisiveis = 0;
+
+    select.querySelectorAll('option').forEach(opt => {
+      if (!opt.value) return;
+      const texto = opt.textContent.toLowerCase();
+      const corresponde = !busca || texto.includes(busca);
+      opt.hidden = !corresponde;
+      opt.disabled = !corresponde;
+      if (corresponde) {
+        totalVisiveis += 1;
+        if (!primeiroVisivel) primeiroVisivel = opt.value;
+      }
+    });
+
+    select.querySelectorAll('optgroup').forEach(group => {
+      const temVisivel = Array.from(group.querySelectorAll('option')).some(o => !o.hidden);
+      group.hidden = !temVisivel;
+    });
+
+    if (busca && totalVisiveis === 1 && primeiroVisivel) {
+      select.value = primeiroVisivel;
+      atualizarColaboradorDevolucao();
+    } else if (busca && select.selectedOptions[0] && select.selectedOptions[0].hidden) {
+      select.value = '';
     }
   }
 </script>

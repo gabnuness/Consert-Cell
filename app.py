@@ -1328,6 +1328,74 @@ def saida_acessorio():
     return redirect(url_for('acessorios'))
 
 
+@app.route('/acessorios/devolucao', methods=['POST'])
+@login_required
+def devolucao_equipamento():
+    dispositivo_id = request.form.get('dispositivo_id')
+    colaborador_id = request.form.get('colaborador_id') or None
+    condicao = request.form.get('condicao', 'ok').strip()
+    observacoes = request.form.get('observacoes', '').strip()
+
+    if not dispositivo_id:
+        flash("Selecione o equipamento que está sendo devolvido.", "danger")
+        return redirect(url_for('acessorios'))
+
+    if condicao not in ('ok', 'sem_carregador', 'quebrado'):
+        flash("Condição de devolução inválida.", "danger")
+        return redirect(url_for('acessorios'))
+
+    disp = Dispositivo.query.get_or_404(dispositivo_id)
+    colab_id_final = int(colaborador_id) if colaborador_id else disp.colaborador_id
+
+    gera_vale = condicao in ('sem_carregador', 'quebrado')
+    valor_vale = 0.0
+
+    if gera_vale:
+        if not colab_id_final:
+            flash("Selecione o colaborador responsável pela devolução para gerar o vale.", "danger")
+            return redirect(url_for('acessorios'))
+
+        valor_vale = parse_float_br(request.form.get('valor_vale'))
+        if valor_vale <= 0:
+            flash("Informe um valor maior que zero para o vale.", "danger")
+            return redirect(url_for('acessorios'))
+
+        if condicao == 'sem_carregador':
+            motivo_vale = f"Devolução sem carregador: {disp.marca} {disp.modelo}"
+            obs_padrao = f"Devolução de equipamento ({disp.identificador}) sem carregador."
+        else:
+            motivo_vale = f"Devolução com aparelho quebrado: {disp.marca} {disp.modelo}"
+            obs_padrao = f"Devolução de equipamento ({disp.identificador}) com avaria/quebra."
+
+        novo_vale = Vale(
+            dispositivo_id=disp.id,
+            colaborador_id=colab_id_final,
+            valor=valor_vale,
+            data_emissao=date.today(),
+            status='pendente',
+            motivo=motivo_vale,
+            observacoes=observacoes or obs_padrao
+        )
+        db.session.add(novo_vale)
+
+    disp.colaborador_id = None
+    disp.status = 'em_estoque'
+    db.session.commit()
+
+    if gera_vale:
+        flash(
+            f"Devolução de {disp.marca} {disp.modelo} ({disp.identificador}) registrada e Vale de R$ {valor_vale:,.2f} criado!",
+            "warning"
+        )
+    else:
+        flash(
+            f"Devolução de {disp.marca} {disp.modelo} ({disp.identificador}) registrada! Aparelho retornou para 'Em Estoque'.",
+            "success"
+        )
+
+    return redirect(url_for('acessorios'))
+
+
 # ==========================================
 # ROTA 6: CADASTROS (Colaboradores & Fornecedores)
 # ==========================================
