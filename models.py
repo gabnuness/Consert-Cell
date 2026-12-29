@@ -43,6 +43,9 @@ class Colaborador(db.Model):
     nome = db.Column(db.String(100), nullable=False)
     setor = db.Column(db.String(50), nullable=False)
     matricula = db.Column(db.String(30), nullable=True)
+    funcao = db.Column(db.String(80), nullable=True)
+    cidade = db.Column(db.String(80), nullable=True)
+    cpf = db.Column(db.String(20), nullable=True)
     ativo = db.Column(db.Boolean, default=True)
 
     # Relacionamentos
@@ -67,6 +70,7 @@ class Fornecedor(db.Model):
     tipo = db.Column(db.String(30), default='assistencia')  # 'assistencia', 'loja', 'outro'
     contato = db.Column(db.String(100), nullable=True)
     cnpj = db.Column(db.String(25), nullable=True)
+    localizacao = db.Column(db.String(150), nullable=True)
     observacoes = db.Column(db.Text, nullable=True)
 
     ordens = db.relationship('OrdemAssistencia', backref='fornecedor', lazy=True)
@@ -77,6 +81,22 @@ class Fornecedor(db.Model):
 
     def __repr__(self):
         return f"<Fornecedor {self.nome}>"
+
+
+class ModeloDispositivo(db.Model):
+    __tablename__ = 'modelos_dispositivos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    marca = db.Column(db.String(50), nullable=False)
+    modelo = db.Column(db.String(80), nullable=False)
+    ativo = db.Column(db.Boolean, default=True, nullable=False)
+    criado_em = db.Column(db.DateTime, default=db.func.now())
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def __repr__(self):
+        return f"<ModeloDispositivo {self.marca} {self.modelo}>"
 
 
 class Dispositivo(db.Model):
@@ -94,6 +114,8 @@ class Dispositivo(db.Model):
     garantia_ate = db.Column(db.Date, nullable=True)
     colaborador_id = db.Column(db.Integer, db.ForeignKey('colaboradores.id'), nullable=True)
     status = db.Column(db.String(20), default='em_uso')  # 'em_uso', 'em_estoque', 'na_assistencia', 'baixado'
+    linha_telefonica = db.Column(db.String(20), nullable=True)
+    nao_possui_linha = db.Column(db.Boolean, nullable=True)
     observacoes = db.Column(db.Text, nullable=True)
 
     ordens = db.relationship('OrdemAssistencia', backref='dispositivo', lazy=True)

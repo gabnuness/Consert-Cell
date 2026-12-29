@@ -26,6 +26,16 @@
     <div class="metric-card">
       <span class="metric-label">Identificação</span>
       <div class="fw-bold fs-6 mt-1">{{ disp.identificador }}</div>
+      <div class="small text-muted mt-1">
+        <i class="bi bi-telephone me-1"></i>Linha:
+        {% if disp.nao_possui_linha %}
+          <span>Não possui linha</span>
+        {% elif disp.linha_telefonica %}
+          <strong class="text-dark">{{ disp.linha_telefonica }}</strong>
+        {% else %}
+          <span class="fst-italic">Não informado</span>
+        {% endif %}
+      </div>
       <div class="text-muted small">Patrimônio: {{ disp.patrimonio or '-' }}</div>
     </div>
   </div>

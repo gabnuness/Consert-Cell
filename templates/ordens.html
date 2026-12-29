@@ -1,6 +1,83 @@
 {% extends "base.html" %}
 
-{% block title %}Ordens de Serviço - Consert Cell{% endblock %}
+{% block title %}Ordens de Serviço - Consert Cell{% for o in ordens %}
+<div class="modal fade" id="modalVerOS{{ o.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="background-color: var(--bg-card); border: 1px solid var(--border-subtle);">
+      <div class="modal-header" style="border-bottom-color: var(--border-subtle);">
+        <h5 class="modal-title fw-bold">
+          <i class="bi bi-clipboard2-check text-primary me-2"></i>Ordem de Serviço #{{ o.id }}
+          <span class="badge bg-secondary-subtle text-dark border ms-2 text-capitalize">{{ o.status }}</span>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Dispositivo</div>
+            <div class="fw-semibold">
+              {% if o.is_particular %}
+                [Particular] {{ o.aparelho_particular or 'Celular' }}
+              {% elif o.dispositivo %}
+                {{ o.dispositivo.marca }} {{ o.dispositivo.modelo }} ({{ o.dispositivo.identificador }})
+              {% else %}
+                -
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Colaborador</div>
+            <div>{{ o.colaborador.nome if o.colaborador else '-' }}</div>
+          </div>
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Assistência Técnica (Fornecedor)</div>
+            <div>{{ o.fornecedor.nome if o.fornecedor else '-' }} {% if o.fornecedor and o.fornecedor.contato %}<span class="text-muted small">({{ o.fornecedor.contato }})</span>{% endif %}</div>
+          </div>
+          <div class="col-md-3">
+            <div class="small text-muted fw-semibold">Data de Envio</div>
+            <div>{{ o.data_envio.strftime('%d/%m/%Y') if o.data_envio else '-' }}</div>
+          </div>
+          <div class="col-md-3">
+            <div class="small text-muted fw-semibold">Data de Retorno</div>
+            <div>{{ o.data_retorno.strftime('%d/%m/%Y') if o.data_retorno else '-' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Diagnóstico / Causa</div>
+            <div>{{ o.diagnostico or 'Aguardando laudo' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Responsável pelo Custo</div>
+            <div class="text-capitalize">{{ o.responsavel_custo or '-' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Valores</div>
+            <div>
+              Final: <strong>R$ {{ '%.2f'|format(o.valor_final or 0) }}</strong>
+              {% if o.valor_orcamento %}<br><span class="small text-muted">Pré-orçado: R$ {{ '%.2f'|format(o.valor_orcamento) }}</span>{% endif %}
+              {% if o.valor_colaborador %}<br><span class="small text-danger">Vale RH: R$ {{ '%.2f'|format(o.valor_colaborador) }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="small text-muted fw-semibold">Defeito Relatado / Sintoma</div>
+            <div class="p-2 rounded border" style="background-color: var(--bg-main); border-color: var(--border-subtle) !important;">{{ o.defeito_relatado or '-' }}</div>
+          </div>
+          {% if o.observacoes %}
+          <div class="col-12">
+            <div class="small text-muted fw-semibold">Observações Internas</div>
+            <div class="p-2 rounded border" style="background-color: var(--bg-main); border-color: var(--border-subtle) !important;">{{ o.observacoes }}</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="modal-footer" style="border-top-color: var(--border-subtle);">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
@@ -181,11 +258,9 @@
                     <i class="bi bi-arrow-counterclockwise"></i> Desfazer
                   </button>
                 </form>
-                {% if o.dispositivo %}
-                <a href="{{ url_for('historico_dispositivo', id=o.dispositivo.id) }}" class="btn btn-sm btn-outline-custom" title="Ver Histórico do Dispositivo">
+                <button type="button" class="btn btn-sm btn-outline-custom" data-bs-toggle="modal" data-bs-target="#modalVerOS{{ o.id }}" title="Visualizar OS">
                   <i class="bi bi-eye"></i>
-                </a>
-                {% endif %}
+                </button>
                 <div class="dropdown">
                   <button class="btn btn-sm btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                     <i class="bi bi-three-dots-vertical"></i>
@@ -601,6 +676,83 @@
     </div>
   </div>
 </div>
+{% for o in ordens %}
+<div class="modal fade" id="modalVerOS{{ o.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="background-color: var(--bg-card); border: 1px solid var(--border-subtle);">
+      <div class="modal-header" style="border-bottom-color: var(--border-subtle);">
+        <h5 class="modal-title fw-bold">
+          <i class="bi bi-clipboard2-check text-primary me-2"></i>Ordem de Serviço #{{ o.id }}
+          <span class="badge bg-secondary-subtle text-dark border ms-2 text-capitalize">{{ o.status }}</span>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Dispositivo</div>
+            <div class="fw-semibold">
+              {% if o.is_particular %}
+                [Particular] {{ o.aparelho_particular or 'Celular' }}
+              {% elif o.dispositivo %}
+                {{ o.dispositivo.marca }} {{ o.dispositivo.modelo }} ({{ o.dispositivo.identificador }})
+              {% else %}
+                -
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Colaborador</div>
+            <div>{{ o.colaborador.nome if o.colaborador else '-' }}</div>
+          </div>
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Assistência Técnica (Fornecedor)</div>
+            <div>{{ o.fornecedor.nome if o.fornecedor else '-' }} {% if o.fornecedor and o.fornecedor.contato %}<span class="text-muted small">({{ o.fornecedor.contato }})</span>{% endif %}</div>
+          </div>
+          <div class="col-md-3">
+            <div class="small text-muted fw-semibold">Data de Envio</div>
+            <div>{{ o.data_envio.strftime('%d/%m/%Y') if o.data_envio else '-' }}</div>
+          </div>
+          <div class="col-md-3">
+            <div class="small text-muted fw-semibold">Data de Retorno</div>
+            <div>{{ o.data_retorno.strftime('%d/%m/%Y') if o.data_retorno else '-' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Diagnóstico / Causa</div>
+            <div>{{ o.diagnostico or 'Aguardando laudo' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Responsável pelo Custo</div>
+            <div class="text-capitalize">{{ o.responsavel_custo or '-' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Valores</div>
+            <div>
+              Final: <strong>R$ {{ '%.2f'|format(o.valor_final or 0) }}</strong>
+              {% if o.valor_orcamento %}<br><span class="small text-muted">Pré-orçado: R$ {{ '%.2f'|format(o.valor_orcamento) }}</span>{% endif %}
+              {% if o.valor_colaborador %}<br><span class="small text-danger">Vale RH: R$ {{ '%.2f'|format(o.valor_colaborador) }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="small text-muted fw-semibold">Defeito Relatado / Sintoma</div>
+            <div class="p-2 rounded border" style="background-color: var(--bg-main); border-color: var(--border-subtle) !important;">{{ o.defeito_relatado or '-' }}</div>
+          </div>
+          {% if o.observacoes %}
+          <div class="col-12">
+            <div class="small text-muted fw-semibold">Observações Internas</div>
+            <div class="p-2 rounded border" style="background-color: var(--bg-main); border-color: var(--border-subtle) !important;">{{ o.observacoes }}</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="modal-footer" style="border-top-color: var(--border-subtle);">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
 {% endblock %}
 
 {% block scripts %}
@@ -750,4 +902,81 @@
     }
   }
 </script>
+{% for o in ordens %}
+<div class="modal fade" id="modalVerOS{{ o.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="background-color: var(--bg-card); border: 1px solid var(--border-subtle);">
+      <div class="modal-header" style="border-bottom-color: var(--border-subtle);">
+        <h5 class="modal-title fw-bold">
+          <i class="bi bi-clipboard2-check text-primary me-2"></i>Ordem de Serviço #{{ o.id }}
+          <span class="badge bg-secondary-subtle text-dark border ms-2 text-capitalize">{{ o.status }}</span>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Dispositivo</div>
+            <div class="fw-semibold">
+              {% if o.is_particular %}
+                [Particular] {{ o.aparelho_particular or 'Celular' }}
+              {% elif o.dispositivo %}
+                {{ o.dispositivo.marca }} {{ o.dispositivo.modelo }} ({{ o.dispositivo.identificador }})
+              {% else %}
+                -
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Colaborador</div>
+            <div>{{ o.colaborador.nome if o.colaborador else '-' }}</div>
+          </div>
+          <div class="col-md-6">
+            <div class="small text-muted fw-semibold">Assistência Técnica (Fornecedor)</div>
+            <div>{{ o.fornecedor.nome if o.fornecedor else '-' }} {% if o.fornecedor and o.fornecedor.contato %}<span class="text-muted small">({{ o.fornecedor.contato }})</span>{% endif %}</div>
+          </div>
+          <div class="col-md-3">
+            <div class="small text-muted fw-semibold">Data de Envio</div>
+            <div>{{ o.data_envio.strftime('%d/%m/%Y') if o.data_envio else '-' }}</div>
+          </div>
+          <div class="col-md-3">
+            <div class="small text-muted fw-semibold">Data de Retorno</div>
+            <div>{{ o.data_retorno.strftime('%d/%m/%Y') if o.data_retorno else '-' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Diagnóstico / Causa</div>
+            <div>{{ o.diagnostico or 'Aguardando laudo' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Responsável pelo Custo</div>
+            <div class="text-capitalize">{{ o.responsavel_custo or '-' }}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="small text-muted fw-semibold">Valores</div>
+            <div>
+              Final: <strong>R$ {{ '%.2f'|format(o.valor_final or 0) }}</strong>
+              {% if o.valor_orcamento %}<br><span class="small text-muted">Pré-orçado: R$ {{ '%.2f'|format(o.valor_orcamento) }}</span>{% endif %}
+              {% if o.valor_colaborador %}<br><span class="small text-danger">Vale RH: R$ {{ '%.2f'|format(o.valor_colaborador) }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="small text-muted fw-semibold">Defeito Relatado / Sintoma</div>
+            <div class="p-2 rounded border" style="background-color: var(--bg-main); border-color: var(--border-subtle) !important;">{{ o.defeito_relatado or '-' }}</div>
+          </div>
+          {% if o.observacoes %}
+          <div class="col-12">
+            <div class="small text-muted fw-semibold">Observações Internas</div>
+            <div class="p-2 rounded border" style="background-color: var(--bg-main); border-color: var(--border-subtle) !important;">{{ o.observacoes }}</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="modal-footer" style="border-top-color: var(--border-subtle);">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
 {% endblock %}

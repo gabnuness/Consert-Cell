@@ -24,24 +24,46 @@
   </div>
 </div>
 
+<!-- Abas: Estoque e Histórico de Saídas -->
+<ul class="nav nav-tabs mb-3" role="tablist">
+  <li class="nav-item" role="presentation">
+    <button class="nav-link fw-semibold {% if active_tab != 'historico' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-estoque" type="button" role="tab">
+      <i class="bi bi-boxes me-1"></i> Estoque
+    </button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link fw-semibold {% if active_tab == 'historico' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-historico" type="button" role="tab">
+      <i class="bi bi-clock-history me-1"></i> Histórico de saídas
+    </button>
+  </li>
+</ul>
+
+<div class="tab-content">
+  <div class="tab-pane fade {% if active_tab != 'historico' %}show active{% endif %}" id="tab-estoque" role="tabpanel">
 <!-- Tabela de Itens de Estoque -->
-<div class="card-table mb-4">
-  <div class="card-header d-flex justify-content-between align-items-center">
-    <h6 class="fw-bold mb-0"><i class="bi bi-boxes text-primary me-2"></i>Itens em Estoque</h6>
-    <span class="text-muted small">Total de itens: {{ acessorios|length }}</span>
+<div class="bg-white border rounded-3 shadow-sm mb-4 overflow-hidden" style="border-color: #e5e7eb !important;">
+  <div class="px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom" style="border-color: #f1f5f9 !important;">
+    <div class="d-flex align-items-center gap-2">
+      <h6 class="fw-bold mb-0 text-dark">Itens em estoque</h6>
+      <span class="text-muted small">({{ acessorios|length }})</span>
+    </div>
+    <div class="input-group input-group-sm" style="max-width: 280px;">
+      <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+      <input type="text" id="buscaEstoqueInput" class="form-control border-start-0 bg-light" placeholder="Buscar item, categoria ou modelo...">
+    </div>
   </div>
   <div class="table-responsive">
-    <table class="table mb-0 align-middle">
-      <thead>
-        <tr>
-          <th>Item / Acessório</th>
-          <th>Categoria</th>
-          <th>Compatibilidade</th>
-          <th>Estoque Atual</th>
-          <th>Mínimo</th>
-          <th>Custo Médio</th>
-          <th>Total em Estoque</th>
-          <th class="text-end">Ações Rápidas</th>
+    <table class="table table-hover mb-0 align-middle" id="tabelaItensEstoque" style="--bs-table-hover-bg: #f8fafc;">
+      <thead style="background-color: #f8fafc;">
+        <tr class="small text-muted text-uppercase" style="border-bottom: 1px solid #e5e7eb;">
+          <th class="py-3 ps-4 fw-semibold">Item / Acessório</th>
+          <th class="py-3 fw-semibold">Categoria</th>
+          <th class="py-3 fw-semibold">Compatibilidade</th>
+          <th class="py-3 fw-semibold">Estoque Atual</th>
+          <th class="py-3 fw-semibold">Mínimo</th>
+          <th class="py-3 fw-semibold">Custo Médio</th>
+          <th class="py-3 fw-semibold">Total em Estoque</th>
+          <th class="py-3 pe-4 text-end fw-semibold">Ações Rápidas</th>
         </tr>
       </thead>
       <tbody>
@@ -108,57 +130,158 @@
   </div>
 </div>
 
-<!-- Últimas Saídas / Entregas -->
-<div class="card-table">
-  <div class="card-header">
-    <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-2"></i>Histórico das Últimas Saídas</h6>
-  </div>
-  <div class="table-responsive">
-    <table class="table mb-0 align-middle">
-      <thead>
-        <tr>
-          <th>Data</th>
-          <th>Item / Equipamento</th>
-          <th>Quantidade</th>
-          <th>Colaborador</th>
-          <th>Motivo</th>
-          <th>Custo</th>
-          <th>Vale Gerado?</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for s in ultimas_saidas %}
-        <tr>
-          <td>{{ s.data|data_br }}</td>
-          <td>
-            {% if s.tipo_item == 'dispositivo' or (s.acessorio_id is none and s.dispositivo) %}
-              <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1"><i class="bi bi-phone"></i> Equipamento</span>
+</div><!-- /tab-estoque -->
+
+  <!-- Aba: Histórico de Saídas -->
+  <div class="tab-pane fade {% if active_tab == 'historico' %}show active{% endif %}" id="tab-historico" role="tabpanel">
+    <div class="d-flex flex-wrap gap-3 mb-3 small text-muted">
+      <span><strong class="text-dark">{{ h_totais.entregas }}</strong> entrega(s)</span>
+      <span>•</span>
+      <span><strong class="text-dark">{{ h_totais.itens }}</strong> item(ns)</span>
+      <span>•</span>
+      <span>Custo total: <strong class="text-dark">R$ {{ "%.2f"|format(h_totais.custo)|replace('.', ',') }}</strong></span>
+    </div>
+
+    <div class="bg-white border rounded-3 shadow-sm p-3 mb-3" style="border-color: #e5e7eb !important;">
+      <form action="{{ url_for('acessorios') }}" method="GET" class="row g-2 align-items-end">
+        <input type="hidden" name="tab" value="historico">
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold text-muted mb-1">Buscar</label>
+          <input type="text" name="h_busca" value="{{ h_filtros.busca }}" class="form-control form-control-sm" placeholder="Colaborador, item ou IMEI...">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold text-muted mb-1">De</label>
+          <input type="date" name="h_inicio" value="{{ h_filtros.inicio }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold text-muted mb-1">Até</label>
+          <input type="date" name="h_fim" value="{{ h_filtros.fim }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-1">
+          <label class="form-label small fw-semibold text-muted mb-1">Tipo</label>
+          <select name="h_tipo" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            <option value="equipamento" {% if h_filtros.tipo == 'equipamento' %}selected{% endif %}>Equip.</option>
+            <option value="acessorio" {% if h_filtros.tipo == 'acessorio' %}selected{% endif %}>Acess.</option>
+          </select>
+        </div>
+        <div class="col-md-1">
+          <label class="form-label small fw-semibold text-muted mb-1">Motivo</label>
+          <select name="h_motivo" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            <option value="Reposição" {% if h_filtros.motivo == 'Reposição' %}selected{% endif %}>Reposição</option>
+            <option value="Perda" {% if h_filtros.motivo == 'Perda' %}selected{% endif %}>Perda</option>
+            <option value="Quebra" {% if h_filtros.motivo == 'Quebra' %}selected{% endif %}>Quebra</option>
+            <option value="Novo Colaborador" {% if h_filtros.motivo == 'Novo Colaborador' %}selected{% endif %}>Novo Col.</option>
+          </select>
+        </div>
+        <div class="col-md-1">
+          <label class="form-label small fw-semibold text-muted mb-1">Vale</label>
+          <select name="h_vale" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            <option value="sim" {% if h_filtros.vale == 'sim' %}selected{% endif %}>Com vale</option>
+            <option value="nao" {% if h_filtros.vale == 'nao' %}selected{% endif %}>Sem vale</option>
+          </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+          <button type="submit" class="btn btn-sm btn-primary w-100"><i class="bi bi-search me-1"></i>Filtrar</button>
+          <a href="{{ url_for('acessorios', tab='historico') }}" class="btn btn-sm btn-outline-secondary" title="Limpar"><i class="bi bi-x-lg"></i></a>
+        </div>
+      </form>
+    </div>
+
+    <div class="bg-white border rounded-3 shadow-sm overflow-hidden" style="border-color: #e5e7eb !important;">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center" style="border-color: #f1f5f9 !important;">
+        <h6 class="fw-bold mb-0 text-dark">Histórico de saídas</h6>
+        <span class="text-muted small">Página {{ h_page }} de {{ h_total_pages }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0 align-middle" style="--bs-table-hover-bg: #f8fafc;">
+          <thead style="background-color: #f8fafc;">
+            <tr class="small text-muted text-uppercase" style="border-bottom: 1px solid #e5e7eb;">
+              <th class="py-3 ps-4 fw-semibold" style="width: 36px;"></th>
+              <th class="py-3 fw-semibold">Data</th>
+              <th class="py-3 fw-semibold">Colaborador</th>
+              <th class="py-3 fw-semibold">Itens</th>
+              <th class="py-3 fw-semibold">Motivo</th>
+              <th class="py-3 text-end fw-semibold">Custo total</th>
+              <th class="py-3 pe-4 text-center fw-semibold">Vale</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for g in grupos_saidas %}
+            <tr class="grupo-saida-row" data-grupo="{{ g.id }}" style="cursor: pointer; border-bottom: 1px solid #f1f5f9;">
+              <td class="ps-4 text-muted"><i class="bi bi-chevron-right small grupo-chevron"></i></td>
+              <td class="text-nowrap">{{ g.data.strftime('%d/%m/%Y') if g.data else '-' }}</td>
+              <td>
+                <div class="fw-semibold text-dark">{{ g.colaborador_nome }}</div>
+                <div class="small text-muted">{{ g.colaborador_setor }}</div>
+              </td>
+              <td>{{ g.resumo }}</td>
+              <td>{{ g.motivo }}</td>
+              <td class="text-end fw-semibold">R$ {{ "%.2f"|format(g.custo_total)|replace('.', ',') }}</td>
+              <td class="pe-4 text-center">
+                {% if g.tem_vale %}
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Sim</span>
+                {% else %}
+                  <span class="text-muted">-</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% for it in g.itens %}
+            <tr class="grupo-detalhe-{{ g.id }} d-none" style="background-color: #fafafa; border-bottom: 1px solid #f1f5f9;">
+              <td></td>
+              <td colspan="2" class="ps-4">
+                <div class="d-flex align-items-center gap-2">
+                  {% if it.tipo == 'equipamento' %}
+                    <i class="bi bi-phone text-primary"></i>
+                  {% else %}
+                    <i class="bi bi-box-seam text-secondary"></i>
+                  {% endif %}
+                  <div>
+                    <div class="small fw-semibold text-dark">{{ it.nome }}</div>
+                    {% if it.imei %}
+                      <div class="text-muted" style="font-size: 0.75rem;">IMEI: {{ it.imei }}</div>
+                    {% endif %}
+                  </div>
+                </div>
+              </td>
+              <td class="small text-muted">Qtd: {{ it.quantidade }}</td>
+              <td class="small">{{ it.motivo }}</td>
+              <td class="text-end small">R$ {{ "%.2f"|format(it.custo_total)|replace('.', ',') }}</td>
+              <td class="pe-4 text-center small">
+                {% if it.gerou_vale %}
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Vale</span>
+                {% else %}
+                  <span class="text-muted">-</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
             {% else %}
-              <span class="badge bg-light text-secondary border me-1"><i class="bi bi-box-seam"></i> Acessório</span>
-            {% endif %}
-            <strong>{{ s.nome_item }}</strong>
-          </td>
-          <td>{{ s.quantidade }} un.</td>
-          <td>{{ s.colaborador.nome }} ({{ s.colaborador.setor }})</td>
-          <td><span class="badge bg-light text-secondary border">{{ s.motivo|capitalize }}</span></td>
-          <td>{{ s.custo_no_momento|moeda }}</td>
-          <td>
-            {% if s.gerou_vale %}
-              <span class="badge bg-danger-subtle text-danger border border-danger">Sim (Vale descontado)</span>
-            {% else %}
-              <span class="badge bg-light text-muted">Não (Empresa)</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="7" class="text-center py-4 text-muted">Nenhuma saída registrada ainda.</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+            <tr>
+              <td colspan="7" class="text-center py-4 text-muted">Nenhuma saída encontrada com os filtros atuais.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if h_total_pages > 1 %}
+      <div class="px-4 py-3 border-top d-flex justify-content-between align-items-center" style="border-color: #f1f5f9 !important;">
+        <span class="small text-muted">Mostrando página {{ h_page }} de {{ h_total_pages }}</span>
+        <div class="d-flex gap-1">
+          {% if h_page > 1 %}
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('acessorios', tab='historico', h_page=h_page-1, h_busca=h_filtros.busca, h_inicio=h_filtros.inicio, h_fim=h_filtros.fim, h_tipo=h_filtros.tipo, h_motivo=h_filtros.motivo, h_vale=h_filtros.vale) }}">Anterior</a>
+          {% endif %}
+          {% if h_page < h_total_pages %}
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('acessorios', tab='historico', h_page=h_page+1, h_busca=h_filtros.busca, h_inicio=h_filtros.inicio, h_fim=h_filtros.fim, h_tipo=h_filtros.tipo, h_motivo=h_filtros.motivo, h_vale=h_filtros.vale) }}">Próxima</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div><!-- /tab-historico -->
+</div><!-- /tab-content -->
 
 <!-- Modal: Novo Acessório -->
 <div class="modal fade" id="modalNovoAcessorio" tabindex="-1">
@@ -567,6 +690,55 @@
 
 {% block scripts %}
 <script>
+document.addEventListener('DOMContentLoaded', function() {
+  const buscaInput = document.getElementById('buscaEstoqueInput');
+  const tabela = document.getElementById('tabelaItensEstoque');
+  if (buscaInput && tabela) {
+    buscaInput.addEventListener('input', function() {
+      const termo = this.value.trim().toLowerCase();
+      tabela.querySelectorAll('tbody tr').forEach(tr => {
+        const texto = tr.textContent.toLowerCase();
+        tr.style.display = texto.includes(termo) ? '' : 'none';
+        document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
+  }
+  document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
   function alternarTipoSaida(tipo) {
     const grupoDisp = document.getElementById('grupoSelectDispositivo');
     const grupoAcess = document.getElementById('grupoSelectAcessorio');
@@ -617,12 +789,36 @@
         totalVisiveis += 1;
         if (!primeiroVisivel) primeiroVisivel = opt.value;
       }
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
+  });
+});
 
     select.querySelectorAll('optgroup').forEach(group => {
       const temVisivel = Array.from(group.querySelectorAll('option')).some(o => !o.hidden);
       group.hidden = !temVisivel;
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
+  });
+});
 
     if (busca && totalVisiveis === 1 && primeiroVisivel) {
       select.value = primeiroVisivel;
@@ -636,8 +832,32 @@
     btn.addEventListener('click', function() {
       const id = this.getAttribute('data-id');
       document.getElementById('entrada_acessorio_id').value = id;
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
   });
+});
+    document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
 
   document.querySelectorAll('.btn-rapido-saida').forEach(btn => {
     btn.addEventListener('click', function() {
@@ -645,8 +865,32 @@
       document.getElementById('tipoSaidaAcessorio').checked = true;
       alternarTipoSaida('acessorio');
       document.getElementById('saida_acessorio_id').value = id;
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
   });
+});
+    document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
 
   // Editar Acessório
   document.querySelectorAll('.btn-editar-acess').forEach(btn => {
@@ -659,8 +903,32 @@
       document.getElementById('edit_acess_estoque_atual').value = this.getAttribute('data-estoque-atual') || '0';
       document.getElementById('edit_acess_estoque_minimo').value = this.getAttribute('data-estoque-minimo') || '0';
       document.getElementById('edit_acess_custo_medio').value = this.getAttribute('data-custo-medio') || '0.00';
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
   });
+});
+    document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
 
   // Excluir Acessório
   document.querySelectorAll('.btn-excluir-acess').forEach(btn => {
@@ -685,8 +953,32 @@
         aviso.classList.add('d-none');
         check.checked = false;
       }
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
   });
+});
+    document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
+    });
+  });
+});
 
   function checarMotivoVale() {
     const motivo = document.getElementById('saida_motivo').value;
@@ -741,12 +1033,36 @@
         totalVisiveis += 1;
         if (!primeiroVisivel) primeiroVisivel = opt.value;
       }
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
+  });
+});
 
     select.querySelectorAll('optgroup').forEach(group => {
       const temVisivel = Array.from(group.querySelectorAll('option')).some(o => !o.hidden);
       group.hidden = !temVisivel;
+      document.querySelectorAll('.grupo-saida-row').forEach(row => {
+    row.addEventListener('click', function() {
+      const id = this.dataset.grupo;
+      const detalhes = document.querySelectorAll(`.grupo-detalhe-${id}`);
+      const icon = this.querySelector('.grupo-chevron');
+      detalhes.forEach(tr => tr.classList.toggle('d-none'));
+      if (icon) {
+        icon.classList.toggle('bi-chevron-right');
+        icon.classList.toggle('bi-chevron-down');
+      }
     });
+  });
+});
 
     if (busca && totalVisiveis === 1 && primeiroVisivel) {
       select.value = primeiroVisivel;

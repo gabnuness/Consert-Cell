@@ -1,15 +1,20 @@
 import os
 import secrets
+import smtplib
+from email.message import EmailMessage
 from datetime import date, datetime, timedelta
+from dotenv import load_dotenv
+load_dotenv()
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, send_file
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from flask_bcrypt import Bcrypt
+from itsdangerous import URLSafeTimedSerializer, SignatureExpired, BadSignature
 import io
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 from models import (
-    db, AdminUser, Colaborador, Fornecedor, Dispositivo, OrdemAssistencia,
+    db, AdminUser, Colaborador, Fornecedor, Dispositivo, ModeloDispositivo, OrdemAssistencia,
     Vale, Acessorio, EntradaAcessorio, SaidaAcessorio, DevolucaoEquipamento
 )
 from security import login_limiter, DUMMY_BCRYPT_HASH
@@ -171,6 +176,116 @@ def logout():
     logout_user()
     flash('Sessão encerrada com segurança.', 'info')
     return redirect(url_for('login'))
+
+
+def _get_reset_serializer():
+    return URLSafeTimedSerializer(app.config['SECRET_KEY'])
+
+
+def _send_reset_email(to_email, reset_url):
+    """Envia e-mail de redefinição de senha via SMTP se configurado no ambiente."""
+    mail_server = os.environ.get('MAIL_SERVER')
+    mail_port = int(os.environ.get('MAIL_PORT', 587))
+    mail_user = os.environ.get('MAIL_USERNAME')
+    mail_pass = os.environ.get('MAIL_PASSWORD')
+    mail_sender = os.environ.get('MAIL_DEFAULT_SENDER', mail_user or 'noreply@disfonte.com.br')
+
+    if not mail_server or not mail_user or not mail_pass:
+        return False
+
+    msg = EmailMessage()
+    msg['Subject'] = 'Redefinição de Senha - Consert Cell TI Disfonte'
+    msg['From'] = mail_sender
+    msg['To'] = to_email
+    msg.set_content(
+        f"Olá,\n\n"
+        f"Recebemos uma solicitação para redefinir sua senha no sistema Consert Cell (TI Disfonte).\n"
+        f"Acesse o link abaixo para criar uma nova senha (válido por 1 hora):\n\n"
+        f"{reset_url}\n\n"
+        f"Se você não solicitou essa alteração, ignore este e-mail."
+    )
+
+    if mail_port == 465:
+        with smtplib.SMTP_SSL(mail_server, mail_port, timeout=10) as server:
+            server.login(mail_user, mail_pass)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(mail_server, mail_port, timeout=10) as server:
+            server.starttls()
+            server.login(mail_user, mail_pass)
+            server.send_message(msg)
+    return True
+
+
+@app.route('/esqueci-senha', methods=['POST'])
+def esqueci_senha():
+    email = request.form.get('email', '').strip().lower()
+    if not email:
+        flash('Informe o e-mail cadastrado para redefinir a senha.', 'danger')
+        return redirect(url_for('login'))
+
+    admin = AdminUser.query.filter_by(email=email, ativo=True).first()
+    if admin:
+        s = _get_reset_serializer()
+        token = s.dumps(admin.email, salt='password-reset-salt')
+        reset_url = url_for('redefinir_senha', token=token, _external=True)
+        try:
+            enviado = _send_reset_email(admin.email, reset_url)
+            if enviado:
+                flash('Enviamos um link de redefinição para o seu e-mail.', 'success')
+            else:
+                # Fallback para ambiente local sem SMTP configurado
+                flash(
+                    f'SMTP não configurado no .env. Link de redefinição (uso local): {reset_url}',
+                    'info'
+                )
+        except Exception as e:
+            flash(f'Erro ao enviar e-mail de redefinição: {e}', 'danger')
+    else:
+        # Mensagem neutra para evitar enumeração de e-mails
+        flash('Se o e-mail estiver cadastrado, enviaremos as instruções de redefinição.', 'info')
+
+    return redirect(url_for('login'))
+
+
+@app.route('/redefinir-senha/<token>', methods=['GET', 'POST'])
+def redefinir_senha(token):
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+
+    s = _get_reset_serializer()
+    try:
+        email = s.loads(token, salt='password-reset-salt', max_age=3600)
+    except SignatureExpired:
+        flash('O link de redefinição expirou. Solicite um novo.', 'danger')
+        return redirect(url_for('login'))
+    except BadSignature:
+        flash('Link de redefinição inválido.', 'danger')
+        return redirect(url_for('login'))
+
+    admin = AdminUser.query.filter_by(email=email, ativo=True).first()
+    if not admin:
+        flash('Usuário não encontrado ou inativo.', 'danger')
+        return redirect(url_for('login'))
+
+    if request.method == 'POST':
+        nova_senha = request.form.get('nova_senha', '')
+        confirmar_senha = request.form.get('confirmar_senha', '')
+
+        if len(nova_senha) < 6:
+            flash('A nova senha deve ter pelo menos 6 caracteres.', 'danger')
+            return render_template('redefinir_senha.html', token=token)
+
+        if nova_senha != confirmar_senha:
+            flash('As senhas não coincidem.', 'danger')
+            return render_template('redefinir_senha.html', token=token)
+
+        admin.senha_hash = bcrypt.generate_password_hash(nova_senha).decode('utf-8')
+        db.session.commit()
+        flash('Senha redefinida com sucesso! Faça login com sua nova senha.', 'success')
+        return redirect(url_for('login'))
+
+    return render_template('redefinir_senha.html', token=token)
 
 
 @app.route('/configuracoes/perfil', methods=['POST'])
@@ -511,6 +626,26 @@ def index():
 # ==========================================
 # ROTA 2: DISPOSITIVOS
 # ==========================================
+def _validar_linha_telefonica(linha_raw, nao_possui_checked, dispositivo_id=None):
+    import re
+    if nao_possui_checked:
+        return None, True, None
+    linha = (linha_raw or '').strip()
+    digits = re.sub(r'\D', '', linha)
+    if not digits:
+        return None, False, "Informe a linha telefônica ou marque 'Não possui linha'."
+    if len(digits) < 10 or len(digits) > 11:
+        return None, False, "Linha telefônica inválida. Use o formato (XX) XXXXX-XXXX."
+
+    outros = Dispositivo.query.filter(Dispositivo.linha_telefonica.isnot(None))
+    if dispositivo_id is not None:
+        outros = outros.filter(Dispositivo.id != dispositivo_id)
+    for outro in outros.all():
+        if re.sub(r'\D', '', outro.linha_telefonica or '') == digits:
+            return None, False, f"A linha {linha} já está em uso no dispositivo #{outro.id} ({outro.marca} {outro.modelo} - {outro.identificador})."
+    return linha, False, None
+
+
 @app.route('/dispositivos', methods=['GET', 'POST'])
 def dispositivos():
     if request.method == 'POST':
@@ -526,6 +661,24 @@ def dispositivos():
         colaborador_id = request.form.get('colaborador_id') or None
         status = request.form.get('status', 'em_uso')
         observacoes = request.form.get('observacoes', '').strip()
+
+        linha_telefonica, nao_possui_linha, err_linha = _validar_linha_telefonica(
+            request.form.get('linha_telefonica'),
+            request.form.get('nao_possui_linha') in ('1', 'on', 'true')
+        )
+        if err_linha:
+            flash(err_linha, "danger")
+            return redirect(url_for('dispositivos'))
+
+        # Validação do catálogo de modelos ativos
+        modelo_cat = ModeloDispositivo.query.filter(
+            db.func.lower(db.func.trim(ModeloDispositivo.marca)) == marca.lower(),
+            db.func.lower(db.func.trim(ModeloDispositivo.modelo)) == modelo.lower(),
+            ModeloDispositivo.ativo == True
+        ).first()
+        if not modelo_cat:
+            flash("Selecione uma marca e modelo válidos e ativos do catálogo!", "danger")
+            return redirect(url_for('dispositivos'))
 
         # Validação básica de IMEI único se informado
         if imei:
@@ -545,6 +698,8 @@ def dispositivos():
             valor_aquisicao=valor_aquisicao,
             colaborador_id=colaborador_id,
             status=status,
+            linha_telefonica=linha_telefonica,
+            nao_possui_linha=nao_possui_linha,
             observacoes=observacoes
         )
         db.session.add(novo_disp)
@@ -563,7 +718,8 @@ def dispositivos():
             (Dispositivo.modelo.ilike(f"%{busca}%")) |
             (Dispositivo.imei.ilike(f"%{busca}%")) |
             (Dispositivo.serial.ilike(f"%{busca}%")) |
-            (Dispositivo.patrimonio.ilike(f"%{busca}%"))
+            (Dispositivo.patrimonio.ilike(f"%{busca}%")) |
+            (Dispositivo.linha_telefonica.ilike(f"%{busca}%"))
         )
     if filtro_status:
         query = query.filter_by(status=filtro_status)
@@ -572,15 +728,98 @@ def dispositivos():
 
     lista_dispositivos = query.order_by(Dispositivo.id.desc()).all()
     colaboradores = Colaborador.query.filter_by(ativo=True).order_by(Colaborador.nome).all()
+    catalogo_modelos = ModeloDispositivo.query.filter_by(ativo=True).order_by(ModeloDispositivo.marca, ModeloDispositivo.modelo).all()
+    catalogo_dict = {}
+    for cm in catalogo_modelos:
+        catalogo_dict.setdefault(cm.marca, []).append(cm.modelo)
 
     return render_template(
         'dispositivos.html',
         dispositivos=lista_dispositivos,
         colaboradores=colaboradores,
+        catalogo_modelos=catalogo_modelos,
+        catalogo_dict=catalogo_dict,
         busca=busca,
         filtro_status=filtro_status,
         filtro_tipo=filtro_tipo
     )
+
+
+def _catalogo_payload():
+    ativos = ModeloDispositivo.query.filter_by(ativo=True).order_by(
+        ModeloDispositivo.marca, ModeloDispositivo.modelo
+    ).all()
+    catalogo_dict = {}
+    for cm in ativos:
+        catalogo_dict.setdefault(cm.marca, []).append(cm.modelo)
+    return {
+        'catalogo_modelos': [{'id': cm.id, 'marca': cm.marca, 'modelo': cm.modelo} for cm in ativos],
+        'catalogo_dict': catalogo_dict,
+    }
+
+
+@app.route('/dispositivos/catalogo/adicionar', methods=['POST'])
+@login_required
+def adicionar_modelo_catalogo():
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    marca = request.form.get('marca', '').strip()
+    modelo = request.form.get('modelo', '').strip()
+    if not marca or not modelo:
+        msg = "Marca e Modelo são obrigatórios!"
+        if is_ajax:
+            return jsonify({'ok': False, 'message': msg, 'category': 'danger', **_catalogo_payload()}), 400
+        flash(msg, "danger")
+        return redirect(url_for('dispositivos'))
+
+    existente = ModeloDispositivo.query.filter(
+        db.func.lower(db.func.trim(ModeloDispositivo.marca)) == marca.lower(),
+        db.func.lower(db.func.trim(ModeloDispositivo.modelo)) == modelo.lower()
+    ).first()
+
+    if existente:
+        if existente.ativo:
+            msg, cat = f"O modelo {existente.marca} {existente.modelo} já está no catálogo.", "info"
+        else:
+            existente.ativo = True
+            db.session.commit()
+            msg, cat = f"Modelo {existente.marca} {existente.modelo} reativado no catálogo!", "success"
+    else:
+        db.session.add(ModeloDispositivo(marca=marca, modelo=modelo, ativo=True))
+        db.session.commit()
+        msg, cat = f"Modelo {marca} {modelo} adicionado ao catálogo!", "success"
+
+    if is_ajax:
+        return jsonify({'ok': True, 'message': msg, 'category': cat, **_catalogo_payload()})
+    flash(msg, cat)
+    return redirect(url_for('dispositivos'))
+
+
+@app.route('/dispositivos/catalogo/<int:id>/remover', methods=['POST'])
+@login_required
+def remover_modelo_catalogo(id):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    cm = ModeloDispositivo.query.get_or_404(id)
+    em_uso = Dispositivo.query.filter(
+        db.func.lower(db.func.trim(Dispositivo.marca)) == cm.marca.lower(),
+        db.func.lower(db.func.trim(Dispositivo.modelo)) == cm.modelo.lower()
+    ).count() > 0
+
+    if em_uso:
+        cm.ativo = False
+        db.session.commit()
+        msg = f"Modelo {cm.marca} {cm.modelo} está em uso e foi apenas desativado do catálogo (dispositivos existentes preservados)."
+        cat = "warning"
+    else:
+        nome = f"{cm.marca} {cm.modelo}"
+        db.session.delete(cm)
+        db.session.commit()
+        msg = f"Modelo {nome} removido do catálogo."
+        cat = "success"
+
+    if is_ajax:
+        return jsonify({'ok': True, 'message': msg, 'category': cat, **_catalogo_payload()})
+    flash(msg, cat)
+    return redirect(url_for('dispositivos'))
 
 
 @app.route('/dispositivos/<int:id>/editar', methods=['POST'])
@@ -602,6 +841,18 @@ def editar_dispositivo(id):
     disp.colaborador_id = request.form.get('colaborador_id') or None
     disp.status = request.form.get('status', disp.status)
     disp.observacoes = request.form.get('observacoes', '').strip()
+
+    linha_telefonica, nao_possui_linha, err_linha = _validar_linha_telefonica(
+        request.form.get('linha_telefonica'),
+        request.form.get('nao_possui_linha') in ('1', 'on', 'true'),
+        dispositivo_id=disp.id
+    )
+    if err_linha:
+        flash(err_linha, "danger")
+        return redirect(url_for('dispositivos'))
+
+    disp.linha_telefonica = linha_telefonica
+    disp.nao_possui_linha = nao_possui_linha
 
     db.session.commit()
     flash(f"Dispositivo #{disp.id} atualizado com sucesso!", "success")
@@ -1174,9 +1425,128 @@ def acessorios():
     ).all()
     ultimas_saidas = SaidaAcessorio.query.order_by(SaidaAcessorio.id.desc()).limit(10).all()
 
+    # Histórico de saídas agrupado, filtrado e paginado (20 por página)
+    h_busca = request.args.get('h_busca', '').strip()
+    h_inicio = request.args.get('h_inicio', '').strip()
+    h_fim = request.args.get('h_fim', '').strip()
+    h_tipo = request.args.get('h_tipo', '').strip()
+    h_motivo = request.args.get('h_motivo', '').strip()
+    h_vale = request.args.get('h_vale', '').strip()
+    h_page = max(1, int(request.args.get('h_page') or 1))
+    active_tab = request.args.get('tab', 'estoque')
+    if any([h_busca, h_inicio, h_fim, h_tipo, h_motivo, h_vale, request.args.get('h_page')]):
+        active_tab = 'historico'
+
+    def _fmt_motivo(m):
+        if not m:
+            return '-'
+        if m.strip().lower() in ('reposicao', 'reposição'):
+            return 'Reposição'
+        return m.strip()
+
+    todas_saidas = SaidaAcessorio.query.order_by(SaidaAcessorio.data.desc(), SaidaAcessorio.id.desc()).all()
+    dt_inicio = datetime.strptime(h_inicio, '%Y-%m-%d').date() if h_inicio else None
+    dt_fim = datetime.strptime(h_fim, '%Y-%m-%d').date() if h_fim else None
+
+    grupos_map = {}
+    grupos_ordem = []
+    for s in todas_saidas:
+        if dt_inicio and s.data and s.data < dt_inicio:
+            continue
+        if dt_fim and s.data and s.data > dt_fim:
+            continue
+        is_equip = (s.tipo_item == 'dispositivo') or (s.acessorio_id is None and s.dispositivo_id is not None)
+        if h_tipo == 'equipamento' and not is_equip:
+            continue
+        if h_tipo == 'acessorio' and is_equip:
+            continue
+        if h_vale == 'sim' and not s.gerou_vale:
+            continue
+        if h_vale == 'nao' and s.gerou_vale:
+            continue
+        motivo_lbl = _fmt_motivo(s.motivo)
+        if h_motivo and motivo_lbl.lower() != h_motivo.lower():
+            continue
+
+        colab_nome = s.colaborador.nome if s.colaborador else 'Sem colaborador'
+        colab_setor = s.colaborador.setor if s.colaborador else '-'
+        if is_equip and s.dispositivo:
+            item_nome = f"{s.dispositivo.marca} {s.dispositivo.modelo}"
+            item_imei = s.dispositivo.imei or s.dispositivo.serial or ''
+        else:
+            item_nome = s.acessorio.nome if s.acessorio else '-'
+            item_imei = ''
+
+        if h_busca:
+            termo = h_busca.lower()
+            alvo = f"{colab_nome} {item_nome} {item_imei}".lower()
+            if termo not in alvo:
+                continue
+
+        chave = (s.data, s.colaborador_id or 0)
+        if chave not in grupos_map:
+            grupos_map[chave] = {
+                'id': f"{s.data.strftime('%Y%m%d') if s.data else '0'}_{s.colaborador_id or 0}",
+                'data': s.data,
+                'colaborador_nome': colab_nome,
+                'colaborador_setor': colab_setor,
+                'itens': [],
+                'motivos': set(),
+                'custo_total': 0.0,
+                'tem_vale': False,
+            }
+            grupos_ordem.append(grupos_map[chave])
+
+        g = grupos_map[chave]
+        custo_item = float(s.custo_no_momento or 0)
+        g['itens'].append({
+            'tipo': 'equipamento' if is_equip else 'acessorio',
+            'nome': item_nome,
+            'imei': item_imei,
+            'quantidade': s.quantidade or 1,
+            'motivo': motivo_lbl,
+            'custo_total': custo_item,
+            'gerou_vale': bool(s.gerou_vale),
+        })
+        g['motivos'].add(motivo_lbl)
+        g['custo_total'] += custo_item
+        if s.gerou_vale:
+            g['tem_vale'] = True
+
+    for g in grupos_ordem:
+        nomes_unicos = [it['nome'] for it in g['itens']]
+        g['resumo'] = ' + '.join(nomes_unicos[:2]) + (f" (+{len(nomes_unicos) - 2})" if len(nomes_unicos) > 2 else '')
+        g['motivo'] = next(iter(g['motivos'])) if len(g['motivos']) == 1 else 'Vários'
+
+    h_totais = {
+        'entregas': len(grupos_ordem),
+        'itens': sum(len(g['itens']) for g in grupos_ordem),
+        'custo': sum(g['custo_total'] for g in grupos_ordem),
+    }
+    per_page = 20
+    h_total_pages = max(1, (len(grupos_ordem) + per_page - 1) // per_page)
+    if h_page > h_total_pages:
+        h_page = h_total_pages
+    grupos_paginados = grupos_ordem[(h_page - 1) * per_page : h_page * per_page]
+
+    h_filtros = {
+        'busca': h_busca,
+        'inicio': h_inicio,
+        'fim': h_fim,
+        'tipo': h_tipo,
+        'motivo': h_motivo,
+        'vale': h_vale,
+    }
+
     return render_template(
         'acessorios.html',
         acessorios=itens,
+        grupos_saidas=grupos_paginados,
+        h_filtros=h_filtros,
+        h_totais=h_totais,
+        h_page=h_page,
+        h_total_pages=h_total_pages,
+        active_tab=active_tab,
         fornecedores=fornecedores,
         colaboradores=colaboradores,
         dispositivos=dispositivos,
@@ -1424,9 +1794,95 @@ def devolucao_equipamento():
 @app.route('/cadastros', methods=['GET'])
 @login_required
 def cadastros():
-    colaboradores = Colaborador.query.order_by(Colaborador.nome).all()
+    return redirect(url_for('colaboradores_page'))
+
+
+def _filtrar_colaboradores_query():
+    q = request.args.get('q', '').strip()
+    setor = request.args.get('setor', '').strip()
+    funcao = request.args.get('funcao', '').strip()
+    cidade = request.args.get('cidade', '').strip()
+
+    query = Colaborador.query
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            db.or_(
+                Colaborador.nome.ilike(like),
+                Colaborador.matricula.ilike(like),
+                Colaborador.cpf.ilike(like),
+                Colaborador.funcao.ilike(like),
+                Colaborador.cidade.ilike(like),
+                Colaborador.setor.ilike(like),
+            )
+        )
+    if setor:
+        query = query.filter(Colaborador.setor == setor)
+    if funcao:
+        query = query.filter(Colaborador.funcao == funcao)
+    if cidade:
+        query = query.filter(Colaborador.cidade == cidade)
+
+    return query.order_by(Colaborador.nome), {'q': q, 'setor': setor, 'funcao': funcao, 'cidade': cidade}
+
+
+@app.route('/cadastros/colaboradores', methods=['GET'])
+@login_required
+def colaboradores_page():
+    query, filtros = _filtrar_colaboradores_query()
+    colaboradores = query.all()
+    setores = [r[0] for r in db.session.query(Colaborador.setor).distinct().order_by(Colaborador.setor).all() if r[0]]
+    funcoes = [r[0] for r in db.session.query(Colaborador.funcao).distinct().order_by(Colaborador.funcao).all() if r[0]]
+    cidades = [r[0] for r in db.session.query(Colaborador.cidade).distinct().order_by(Colaborador.cidade).all() if r[0]]
+    return render_template(
+        'colaboradores.html',
+        colaboradores=colaboradores,
+        setores=setores,
+        funcoes=funcoes,
+        cidades=cidades,
+        filtros=filtros,
+    )
+
+
+@app.route('/cadastros/colaboradores/exportar', methods=['GET'])
+@login_required
+def exportar_colaboradores():
+    import io
+    import openpyxl
+    query, _ = _filtrar_colaboradores_query()
+    colaboradores = query.all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Colaboradores"
+    ws.append(["Nome Completo", "Setor / Departamento", "Função", "Cidade", "CPF", "Matrícula", "Aparelhos"])
+    for c in colaboradores:
+        ws.append([
+            c.nome,
+            c.setor,
+            c.funcao or "",
+            c.cidade or "",
+            c.cpf or "",
+            c.matricula or "",
+            len(c.dispositivos),
+        ])
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name="colaboradores.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.route('/cadastros/fornecedores', methods=['GET'])
+@login_required
+def fornecedores_page():
     fornecedores = Fornecedor.query.order_by(Fornecedor.nome).all()
-    return render_template('cadastros.html', colaboradores=colaboradores, fornecedores=fornecedores)
+    return render_template('fornecedores.html', fornecedores=fornecedores)
 
 
 @app.route('/cadastros/colaborador', methods=['POST'])
@@ -1435,16 +1891,40 @@ def salvar_colaborador():
     nome = request.form.get('nome', '').strip()
     setor = request.form.get('setor', '').strip()
     matricula = request.form.get('matricula', '').strip() or None
+    funcao = request.form.get('funcao', '').strip() or None
+    cidade = request.form.get('cidade', '').strip() or None
+    cpf = request.form.get('cpf', '').strip() or None
 
     if not nome or not setor:
         flash("Nome e Setor são obrigatórios!", "danger")
-        return redirect(url_for('cadastros'))
+        return redirect(request.referrer or url_for('colaboradores_page'))
 
-    colab = Colaborador(nome=nome, setor=setor, matricula=matricula)
+    colab = Colaborador(nome=nome, setor=setor, matricula=matricula, funcao=funcao, cidade=cidade, cpf=cpf)
     db.session.add(colab)
     db.session.commit()
     flash(f"Colaborador {nome} adicionado com sucesso!", "success")
-    return redirect(url_for('cadastros'))
+    return redirect(request.referrer or url_for('colaboradores_page'))
+
+
+@app.route('/cadastros/colaborador/<int:id>/editar', methods=['POST'])
+@login_required
+def editar_colaborador(id):
+    colab = Colaborador.query.get_or_404(id)
+    nome = request.form.get('nome', '').strip()
+    setor = request.form.get('setor', '').strip()
+    if not nome or not setor:
+        flash("Nome e Setor são obrigatórios!", "danger")
+        return redirect(request.referrer or url_for('colaboradores_page'))
+
+    colab.nome = nome
+    colab.setor = setor
+    colab.matricula = request.form.get('matricula', '').strip() or None
+    colab.funcao = request.form.get('funcao', '').strip() or None
+    colab.cidade = request.form.get('cidade', '').strip() or None
+    colab.cpf = request.form.get('cpf', '').strip() or None
+    db.session.commit()
+    flash(f"Colaborador {colab.nome} atualizado com sucesso!", "success")
+    return redirect(request.referrer or url_for('colaboradores_page'))
 
 
 @app.route('/cadastros/fornecedor', methods=['POST'])
@@ -1454,17 +1934,37 @@ def salvar_fornecedor():
     tipo = request.form.get('tipo', 'assistencia')
     contato = request.form.get('contato', '').strip()
     cnpj = request.form.get('cnpj', '').strip()
+    localizacao = request.form.get('localizacao', '').strip() or None
     observacoes = request.form.get('observacoes', '').strip()
 
     if not nome:
         flash("Nome do fornecedor é obrigatório!", "danger")
-        return redirect(url_for('cadastros'))
+        return redirect(request.referrer or url_for('fornecedores_page'))
 
-    forn = Fornecedor(nome=nome, tipo=tipo, contato=contato, cnpj=cnpj, observacoes=observacoes)
+    forn = Fornecedor(nome=nome, tipo=tipo, contato=contato, cnpj=cnpj, localizacao=localizacao, observacoes=observacoes)
     db.session.add(forn)
     db.session.commit()
     flash(f"Fornecedor {nome} cadastrado com sucesso!", "success")
-    return redirect(url_for('cadastros'))
+    return redirect(request.referrer or url_for('fornecedores_page'))
+
+
+@app.route('/cadastros/fornecedor/<int:id>/editar', methods=['POST'])
+@login_required
+def editar_fornecedor(id):
+    forn = Fornecedor.query.get_or_404(id)
+    nome = request.form.get('nome', '').strip()
+    if not nome:
+        flash("Nome do fornecedor é obrigatório!", "danger")
+        return redirect(request.referrer or url_for('fornecedores_page'))
+
+    forn.nome = nome
+    forn.tipo = request.form.get('tipo', 'assistencia')
+    forn.contato = request.form.get('contato', '').strip() or None
+    forn.cnpj = request.form.get('cnpj', '').strip() or None
+    forn.localizacao = request.form.get('localizacao', '').strip() or None
+    db.session.commit()
+    flash(f"Fornecedor {forn.nome} atualizado com sucesso!", "success")
+    return redirect(request.referrer or url_for('fornecedores_page'))
 
 
 @app.route('/cadastros/colaborador/<int:id>/excluir', methods=['POST'])

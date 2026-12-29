@@ -9,7 +9,11 @@
     <h1 class="page-title">Dispositivos da Empresa</h1>
     <p class="page-subtitle">Controle de celulares e tablets, IMEIs, responsáveis e histórico de manutenção</p>
   </div>
-  <div>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-outline-secondary d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalCatalogoDispositivos">
+      <i class="bi bi-phone-flip fs-6"></i>
+      <span>Catálogo</span>
+    </button>
     <button type="button" class="btn btn-primary-cobalt d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalNovoDispositivo">
       <i class="bi bi-plus-lg fs-6"></i>
       <span>Cadastrar Dispositivo</span>
@@ -78,6 +82,16 @@
     <div class="device-col device-col-tech">
       <span class="device-col-label">IDENTIFICAÇÃO</span>
       <div class="device-tech-value font-monospace">{{ d.identificador }}</div>
+      <div class="small text-muted mt-1">
+        <i class="bi bi-telephone me-1"></i>
+        {% if d.nao_possui_linha %}
+          <span>Não possui linha</span>
+        {% elif d.linha_telefonica %}
+          <span class="fw-semibold text-dark">{{ d.linha_telefonica }}</span>
+        {% else %}
+          <span class="fst-italic">Não informado</span>
+        {% endif %}
+      </div>
       {% if d.serial and d.imei %}
         <div class="device-tech-sub">S/N: {{ d.serial }}</div>
       {% endif %}
@@ -150,6 +164,8 @@
               data-data="{{ d.data_aquisicao.strftime('%Y-%m-%d') if d.data_aquisicao else '' }}"
               data-colaborador="{{ d.colaborador_id or '' }}"
               data-status="{{ d.status }}"
+              data-linha="{{ d.linha_telefonica or '' }}"
+              data-nao-possui-linha="{{ '1' if d.nao_possui_linha else '0' }}"
               data-obs="{{ d.observacoes or '' }}"
               data-bs-toggle="modal" data-bs-target="#modalEditarDispositivo">
               <i class="bi bi-pencil text-secondary me-2"></i> Editar Dados
@@ -188,6 +204,67 @@
   {% endfor %}
 </div>
 
+<!-- Modal: Catálogo de Dispositivos utilizados -->
+<div class="modal fade" id="modalCatalogoDispositivos" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content saas-modal">
+      <div class="modal-header">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <div class="modal-icon-header">
+            <i class="bi bi-phone-flip"></i>
+          </div>
+          <h5 class="modal-title fw-bold text-dark mb-0">Dispositivos utilizados (Catálogo)</h5>
+          <span id="catalogoCountBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ catalogo_modelos|length }} modelo(s) ativo(s)</span>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div id="catalogoAlert" class="alert d-none mb-3" role="alert"></div>
+
+        <form id="formAdicionarCatalogo" action="{{ url_for('adicionar_modelo_catalogo') }}" method="POST" class="row g-2 align-items-end mb-4">
+          <div class="col-12 col-md-4">
+            <label class="form-label saas-label">Marca *</label>
+            <input type="text" name="marca" id="cat_marca_input" class="form-control saas-input" placeholder="Ex: Samsung, Motorola" required>
+          </div>
+          <div class="col-12 col-md-5">
+            <label class="form-label saas-label">Modelo *</label>
+            <input type="text" name="modelo" id="cat_modelo_input" class="form-control saas-input" placeholder="Ex: Galaxy A15, Moto G34" required>
+          </div>
+          <div class="col-12 col-md-3">
+            <button type="submit" class="btn btn-primary-cobalt w-100">
+              <i class="bi bi-plus-lg me-1"></i>Adicionar ao Catálogo
+            </button>
+          </div>
+        </form>
+
+        <div id="catalogoListaAgrupada" class="border rounded p-3" style="max-height: 320px; overflow-y: auto; background-color: var(--bg-main); border-color: var(--border-subtle) !important;">
+          {% set marcas_ordenadas = catalogo_modelos|map(attribute='marca')|unique|sort %}
+          {% for marca in marcas_ordenadas %}
+          <div class="mb-3">
+            <div class="small fw-bold text-uppercase text-muted mb-2">{{ marca }}</div>
+            <div class="d-flex flex-wrap gap-2">
+              {% for cm in catalogo_modelos if cm.marca == marca %}
+              <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill border bg-white small">
+                <span>{{ cm.modelo }}</span>
+                <button type="button" class="btn btn-link p-0 text-danger lh-1 btn-remover-catalogo" data-id="{{ cm.id }}" data-nome="{{ cm.marca }} {{ cm.modelo }}" title="Remover do catálogo">
+                  <i class="bi bi-x-circle"></i>
+                </button>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% else %}
+          <span class="text-muted small">Nenhum modelo cadastrado no catálogo.</span>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="modal-footer bg-light px-4 py-3">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Modal: Novo Dispositivo -->
 <div class="modal fade" id="modalNovoDispositivo" tabindex="-1">
   <div class="modal-dialog modal-lg modal-dialog-centered">
@@ -216,11 +293,18 @@
             </div>
             <div class="col-md-4">
               <label class="form-label saas-label">Marca</label>
-              <input type="text" name="marca" class="form-control saas-input" placeholder="Ex: Samsung, Motorola" required>
+              <select name="marca" id="novo_marca" class="form-select saas-input" required>
+                <option value="">Selecione a marca...</option>
+                {% for marca in catalogo_dict.keys()|sort %}
+                <option value="{{ marca }}">{{ marca }}</option>
+                {% endfor %}
+              </select>
             </div>
             <div class="col-md-4">
               <label class="form-label saas-label">Modelo</label>
-              <input type="text" name="modelo" class="form-control saas-input" placeholder="Ex: Galaxy A15, Moto G34" required>
+              <select name="modelo" id="novo_modelo" class="form-select saas-input" required>
+                <option value="">Selecione a marca primeiro...</option>
+              </select>
             </div>
 
             <div class="col-md-4">
@@ -264,6 +348,14 @@
             </div>
 
             <div class="col-md-6">
+              <label class="form-label saas-label">Linha telefônica</label>
+              <input type="text" name="linha_telefonica" id="novo_linha_telefonica" class="form-control saas-input mask-telefone" placeholder="(00) 00000-0000" maxlength="15">
+              <div class="form-check mt-1">
+                <input class="form-check-input" type="checkbox" name="nao_possui_linha" value="1" id="novo_nao_possui_linha">
+                <label class="form-check-label small text-muted" for="novo_nao_possui_linha">Não possui linha</label>
+              </div>
+            </div>
+            <div class="col-md-6">
               <label class="form-label saas-label">Observações</label>
               <input type="text" name="observacoes" class="form-control saas-input" placeholder="Ex: Linha telefônica, chip, capa anti-impacto">
             </div>
@@ -306,11 +398,15 @@
             </div>
             <div class="col-md-4">
               <label class="form-label saas-label">Marca</label>
-              <input type="text" name="marca" id="edit_marca" class="form-control saas-input" required>
+              <select name="marca" id="edit_marca" class="form-select saas-input" required>
+                {% for marca in catalogo_dict.keys()|sort %}
+                <option value="{{ marca }}">{{ marca }}</option>
+                {% endfor %}
+              </select>
             </div>
             <div class="col-md-4">
               <label class="form-label saas-label">Modelo</label>
-              <input type="text" name="modelo" id="edit_modelo" class="form-control saas-input" required>
+              <select name="modelo" id="edit_modelo" class="form-select saas-input" required></select>
             </div>
 
             <div class="col-md-4">
@@ -354,6 +450,14 @@
               </select>
             </div>
 
+            <div class="col-md-6">
+              <label class="form-label saas-label">Linha telefônica</label>
+              <input type="text" name="linha_telefonica" id="edit_linha_telefonica" class="form-control saas-input mask-telefone" placeholder="(00) 00000-0000" maxlength="15">
+              <div class="form-check mt-1">
+                <input class="form-check-input" type="checkbox" name="nao_possui_linha" value="1" id="edit_nao_possui_linha">
+                <label class="form-check-label small text-muted" for="edit_nao_possui_linha">Não possui linha</label>
+              </div>
+            </div>
             <div class="col-md-6">
               <label class="form-label saas-label">Observações</label>
               <input type="text" name="observacoes" id="edit_obs" class="form-control saas-input">
@@ -409,8 +513,15 @@
       const id = this.getAttribute('data-id');
       document.getElementById('formEditarDispositivo').action = `/dispositivos/${id}/editar`;
       document.getElementById('edit_tipo').value = this.getAttribute('data-tipo');
-      document.getElementById('edit_marca').value = this.getAttribute('data-marca');
-      document.getElementById('edit_modelo').value = this.getAttribute('data-modelo');
+      const marcaAtual = this.getAttribute('data-marca');
+      const modeloAtual = this.getAttribute('data-modelo');
+      const editMarcaSel = document.getElementById('edit_marca');
+      const editModeloSel = document.getElementById('edit_modelo');
+      if (marcaAtual && !Array.from(editMarcaSel.options).some(o => o.value === marcaAtual)) {
+        editMarcaSel.add(new Option(marcaAtual, marcaAtual));
+      }
+      editMarcaSel.value = marcaAtual;
+      popularModelos(editMarcaSel, editModeloSel, modeloAtual);
       document.getElementById('edit_imei').value = this.getAttribute('data-imei');
       document.getElementById('edit_serial').value = this.getAttribute('data-serial');
       document.getElementById('edit_patrimonio').value = this.getAttribute('data-patrimonio');
@@ -419,6 +530,14 @@
       document.getElementById('edit_colaborador').value = this.getAttribute('data-colaborador');
       document.getElementById('edit_status').value = this.getAttribute('data-status');
       document.getElementById('edit_obs').value = this.getAttribute('data-obs');
+
+      const linha = this.getAttribute('data-linha') || '';
+      const naoPossui = this.getAttribute('data-nao-possui-linha') === '1';
+      const editLinhaInput = document.getElementById('edit_linha_telefonica');
+      const editNaoPossuiCheck = document.getElementById('edit_nao_possui_linha');
+      editNaoPossuiCheck.checked = naoPossui;
+      editLinhaInput.value = naoPossui ? '' : linha;
+      editLinhaInput.disabled = naoPossui;
     });
   });
 
@@ -447,5 +566,192 @@
       }
     });
   });
+
+  const catalogoModelos = {{ catalogo_dict|tojson }};
+
+  function popularModelos(marcaSelect, modeloSelect, valorAtual = '') {
+    const marca = marcaSelect.value;
+    const modelos = catalogoModelos[marca] || [];
+    modeloSelect.innerHTML = '';
+
+    if (!marca) {
+      modeloSelect.add(new Option('Selecione a marca primeiro...', ''));
+      return;
+    }
+
+    modeloSelect.add(new Option('Selecione o modelo...', ''));
+    modelos.forEach(m => modeloSelect.add(new Option(m, m)));
+
+    if (valorAtual && !modelos.includes(valorAtual)) {
+      modeloSelect.add(new Option(valorAtual + ' (inativo no catálogo)', valorAtual));
+    }
+    if (valorAtual) {
+      modeloSelect.value = valorAtual;
+    }
+  }
+
+  const novoMarcaSel = document.getElementById('novo_marca');
+  const novoModeloSel = document.getElementById('novo_modelo');
+  if (novoMarcaSel && novoModeloSel) {
+    novoMarcaSel.addEventListener('change', () => popularModelos(novoMarcaSel, novoModeloSel));
+  }
+
+  const editMarcaSel = document.getElementById('edit_marca');
+  const editModeloSel = document.getElementById('edit_modelo');
+  if (editMarcaSel && editModeloSel) {
+    editMarcaSel.addEventListener('change', () => popularModelos(editMarcaSel, editModeloSel));
+  }
+
+  function aplicarMascaraTelefone(input) {
+    let v = input.value.replace(/\D/g, '').slice(0, 11);
+    if (v.length > 6) {
+      v = `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7)}`;
+    } else if (v.length > 2) {
+      v = `(${v.slice(0, 2)}) ${v.slice(2)}`;
+    } else if (v.length > 0) {
+      v = `(${v}`;
+    }
+    input.value = v;
+  }
+
+  document.querySelectorAll('.mask-telefone').forEach(inp => {
+    inp.addEventListener('input', () => aplicarMascaraTelefone(inp));
+  });
+
+  function bindNaoPossuiLinha(checkId, inputId) {
+    const chk = document.getElementById(checkId);
+    const inp = document.getElementById(inputId);
+    if (!chk || !inp) return;
+    chk.addEventListener('change', () => {
+      if (chk.checked) {
+        inp.value = '';
+        inp.disabled = true;
+      } else {
+        inp.disabled = false;
+      }
+    });
+  }
+  bindNaoPossuiLinha('novo_nao_possui_linha', 'novo_linha_telefonica');
+  bindNaoPossuiLinha('edit_nao_possui_linha', 'edit_linha_telefonica');
+
+  function mostrarAlertaCatalogo(msg, category) {
+    const box = document.getElementById('catalogoAlert');
+    if (!box) return;
+    box.className = `alert alert-${category || 'info'} mb-3`;
+    box.textContent = msg;
+  }
+
+  function atualizarSelectsMarca() {
+    const marcas = Object.keys(catalogoModelos).sort((a, b) => a.localeCompare(b));
+    [novoMarcaSel, editMarcaSel].forEach((sel, idx) => {
+      if (!sel) return;
+      const atual = sel.value;
+      sel.innerHTML = '';
+      if (idx === 0) sel.add(new Option('Selecione a marca...', ''));
+      marcas.forEach(m => sel.add(new Option(m, m)));
+      if (atual && marcas.includes(atual)) {
+        sel.value = atual;
+      }
+    });
+    if (novoMarcaSel && novoModeloSel) {
+      popularModelos(novoMarcaSel, novoModeloSel, novoModeloSel.value);
+    }
+  }
+
+  function renderizarListaCatalogo(lista) {
+    const container = document.getElementById('catalogoListaAgrupada');
+    const badge = document.getElementById('catalogoCountBadge');
+    if (badge) badge.textContent = `${lista.length} modelo(s) ativo(s)`;
+    if (!container) return;
+
+    if (!lista.length) {
+      container.innerHTML = '<span class="text-muted small">Nenhum modelo cadastrado no catálogo.</span>';
+      return;
+    }
+
+    const grupos = {};
+    lista.forEach(item => {
+      if (!grupos[item.marca]) grupos[item.marca] = [];
+      grupos[item.marca].push(item);
+    });
+
+    container.innerHTML = '';
+    Object.keys(grupos).sort((a, b) => a.localeCompare(b)).forEach(marca => {
+      const bloco = document.createElement('div');
+      bloco.className = 'mb-3';
+      const titulo = document.createElement('div');
+      titulo.className = 'small fw-bold text-uppercase text-muted mb-2';
+      titulo.textContent = marca;
+      bloco.appendChild(titulo);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'd-flex flex-wrap gap-2';
+      grupos[marca].sort((a, b) => a.modelo.localeCompare(b.modelo)).forEach(cm => {
+        const pill = document.createElement('div');
+        pill.className = 'd-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill border bg-white small';
+        const span = document.createElement('span');
+        span.textContent = cm.modelo;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-link p-0 text-danger lh-1 btn-remover-catalogo';
+        btn.dataset.id = cm.id;
+        btn.dataset.nome = `${cm.marca} ${cm.modelo}`;
+        btn.title = 'Remover do catálogo';
+        btn.innerHTML = '<i class="bi bi-x-circle"></i>';
+        pill.appendChild(span);
+        pill.appendChild(btn);
+        wrap.appendChild(pill);
+      });
+      bloco.appendChild(wrap);
+      container.appendChild(bloco);
+    });
+  }
+
+  function aplicarRespostaCatalogo(data) {
+    if (data.catalogo_dict) {
+      Object.keys(catalogoModelos).forEach(k => delete catalogoModelos[k]);
+      Object.assign(catalogoModelos, data.catalogo_dict);
+      atualizarSelectsMarca();
+    }
+    if (data.catalogo_modelos) {
+      renderizarListaCatalogo(data.catalogo_modelos);
+    }
+    if (data.message) {
+      mostrarAlertaCatalogo(data.message, data.category);
+    }
+  }
+
+  const formCatalogo = document.getElementById('formAdicionarCatalogo');
+  if (formCatalogo) {
+    formCatalogo.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const resp = await fetch(formCatalogo.action, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: new FormData(formCatalogo)
+      });
+      const data = await resp.json();
+      aplicarRespostaCatalogo(data);
+      if (data.ok) {
+        document.getElementById('cat_modelo_input').value = '';
+      }
+    });
+  }
+
+  const listaCatalogoEl = document.getElementById('catalogoListaAgrupada');
+  if (listaCatalogoEl) {
+    listaCatalogoEl.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-remover-catalogo');
+      if (!btn) return;
+      const nome = btn.dataset.nome;
+      if (!confirm(`Remover ${nome} do catálogo?`)) return;
+      const resp = await fetch(`/dispositivos/catalogo/${btn.dataset.id}/remover`, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const data = await resp.json();
+      aplicarRespostaCatalogo(data);
+    });
+  }
 </script>
 {% endblock %}

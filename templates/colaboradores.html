@@ -1,0 +1,190 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h2 class="fw-bold mb-1">Colaboradores</h2>
+    <p class="text-muted mb-0">Gerenciamento completo, filtros avançados e exportação de colaboradores.</p>
+  </div>
+  <div>
+    <a href="{{ url_for('exportar_colaboradores', q=filtros.q, setor=filtros.setor, funcao=filtros.funcao, cidade=filtros.cidade) }}" class="btn btn-success">
+      <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel
+    </a>
+  </div>
+</div>
+
+<!-- Novo Colaborador -->
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-header bg-white border-bottom py-3">
+    <h6 class="fw-bold text-primary mb-0"><i class="bi bi-person-plus-fill me-2"></i>Novo Colaborador</h6>
+  </div>
+  <div class="card-body">
+    <form action="{{ url_for('salvar_colaborador') }}" method="POST" class="row g-3">
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Nome Completo *</label>
+        <input type="text" name="nome" class="form-control" placeholder="Ex: João Souza" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Setor / Departamento *</label>
+        <input type="text" name="setor" class="form-control" placeholder="Ex: Entrega, Vendas" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Matrícula</label>
+        <input type="text" name="matricula" class="form-control" placeholder="Opcional">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Função</label>
+        <input type="text" name="funcao" class="form-control" placeholder="Ex: Motorista">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Cidade</label>
+        <input type="text" name="cidade" class="form-control" placeholder="Ex: Passo Fundo">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">CPF</label>
+        <input type="text" name="cpf" class="form-control" placeholder="000.000.000-00">
+      </div>
+      <div class="col-md-4 d-flex align-items-end justify-content-end">
+        <button type="submit" class="btn btn-primary px-4">
+          <i class="bi bi-plus-lg me-1"></i> Adicionar Colaborador
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Filtros de Busca -->
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-body">
+    <form action="{{ url_for('colaboradores_page') }}" method="GET" class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Buscar</label>
+        <input type="text" name="q" value="{{ filtros.q }}" class="form-control" placeholder="Nome, CPF, matrícula, função ou cidade...">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Setor</label>
+        <select name="setor" class="form-select">
+          <option value="">Todos</option>
+          {% for s in setores %}
+          <option value="{{ s }}" {% if filtros.setor == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Função</label>
+        <select name="funcao" class="form-select">
+          <option value="">Todas</option>
+          {% for f in funcoes %}
+          <option value="{{ f }}" {% if filtros.funcao == f %}selected{% endif %}>{{ f }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Cidade</label>
+        <select name="cidade" class="form-select">
+          <option value="">Todas</option>
+          {% for c in cidades %}
+          <option value="{{ c }}" {% if filtros.cidade == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-primary w-100"><i class="bi bi-search me-1"></i>Filtrar</button>
+        <a href="{{ url_for('colaboradores_page') }}" class="btn btn-outline-secondary" title="Limpar filtros"><i class="bi bi-x-lg"></i></a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Tabela de Colaboradores -->
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+    <h6 class="fw-bold mb-0"><i class="bi bi-people-fill me-2 text-primary"></i>Colaboradores Cadastrados ({{ colaboradores|length }})</h6>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr class="small text-muted text-uppercase">
+          <th>Nome</th>
+          <th>Setor</th>
+          <th>Função</th>
+          <th>Cidade</th>
+          <th>CPF</th>
+          <th>Matrícula</th>
+          <th>Aparelhos</th>
+          <th class="text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for colab in colaboradores %}
+        <tr>
+          <td class="fw-semibold">{{ colab.nome }}</td>
+          <td><span class="badge bg-light text-dark border">{{ colab.setor }}</span></td>
+          <td>{{ colab.funcao or '-' }}</td>
+          <td>{{ colab.cidade or '-' }}</td>
+          <td>{{ colab.cpf or '-' }}</td>
+          <td>{{ colab.matricula or '-' }}</td>
+          <td><span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ colab.dispositivos|length }} dispositivo(s)</span></td>
+          <td class="text-end">
+            <button type="button" class="btn btn-sm btn-outline-primary me-1" data-bs-toggle="modal" data-bs-target="#editColabModal{{ colab.id }}" title="Editar">
+              <i class="bi bi-pencil"></i>
+            </button>
+            <form action="{{ url_for('excluir_colaborador', id=colab.id) }}" method="POST" class="d-inline" onsubmit="return confirm('Deseja remover {{ colab.nome }}?');">
+              <button type="submit" class="btn btn-sm btn-outline-danger" title="Excluir"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+
+        <!-- Modal Editar Colaborador -->
+        <div class="modal fade" id="editColabModal{{ colab.id }}" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+              <form action="{{ url_for('editar_colaborador', id=colab.id) }}" method="POST">
+                <div class="modal-header">
+                  <h5 class="modal-title fw-bold">Editar Colaborador</h5>
+                  <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                  <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Nome Completo *</label>
+                    <input type="text" name="nome" class="form-control" value="{{ colab.nome }}" required>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Setor / Departamento *</label>
+                    <input type="text" name="setor" class="form-control" value="{{ colab.setor }}" required>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Matrícula</label>
+                    <input type="text" name="matricula" class="form-control" value="{{ colab.matricula or '' }}">
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Função</label>
+                    <input type="text" name="funcao" class="form-control" value="{{ colab.funcao or '' }}">
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Cidade</label>
+                    <input type="text" name="cidade" class="form-control" value="{{ colab.cidade or '' }}">
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label small fw-semibold">CPF</label>
+                    <input type="text" name="cpf" class="form-control" value="{{ colab.cpf or '' }}" placeholder="000.000.000-00">
+                  </div>
+                </div>
+                <div class="modal-footer">
+                  <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                  <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <tr>
+          <td colspan="8" class="text-center text-muted py-4">Nenhum colaborador encontrado com os filtros atuais.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
